@@ -1117,13 +1117,17 @@ function clearAsteroids() {
   for (let i = asteroids.length - 1; i >= 0; i--) removeAsteroid(i, false);
 }
 
-/* ---------- poeira: objeto solto na casca, sem dano, que só colide ---------- */
+/* ---------- poeira: objeto solto na casca, sem dano, que só colide (InstancedMesh único) ---------- */
 const dust = [];
 const dustGeo = new T.IcosahedronGeometry(1, 0);
 const dustMat = new T.MeshStandardMaterial({
   color: 0x8d8779, roughness: 1, metalness: 0, flatShading: true,
   emissive: 0x141009, emissiveIntensity: 0.4,
 });
+const dustInstMesh = new T.InstancedMesh(dustGeo, dustMat, DUST_MAX);
+dustInstMesh.frustumCulled = false;
+dustInstMesh.count = 0;
+ctx.scene.add(dustInstMesh);
 function spawnDust(dirOpt, opts) {
   if (!ORBIT_SPAWN && !dirOpt) return null;
   if (dust.length >= DUST_MAX) return null;
@@ -1132,10 +1136,9 @@ function spawnDust(dirOpt, opts) {
   const radius = (opts.radius !== undefined ? opts.radius : ctx.rnd(0.028, 0.05)) * ctx.view.obj * ctx.wscale();    // fina, mas visível (antes era 0,07-0,16)
   const dir = dirOpt ? dirOpt.clone().normalize() : randomDirAwayFromShip(0.55);
   const shell = opts.shell !== undefined ? opts.shell : 1;
-  const mesh = new T.Mesh(dustGeo, dustMat);
+  const mesh = new T.Object3D();
   mesh.position.copy(dir).multiplyScalar(Rs * shell);
   mesh.scale.setScalar(radius * 0.01);
-  ctx.scene.add(mesh);
   let velT = opts.velT ? opts.velT.clone() : randomTangent(dir);
   velT.addScaledVector(dir, -velT.dot(dir));
   if (velT.lengthSq() < 1e-6) velT = randomTangent(dir);
@@ -1188,8 +1191,8 @@ function dustBurst(a) {
   }
 }
 function clearDust() {
-  for (let i = 0; i < dust.length; i++) ctx.scene.remove(dust[i].mesh);
   dust.length = 0;
+  dustInstMesh.count = 0;
 }
 // as poeiras também batem umas nas outras: se empurram, espalham e trocam de direção (como os asteroides)
 function collideDust(Rs) {
@@ -1245,7 +1248,7 @@ function updateDust(dt) {
     if (grow > 0.5 && (rWorld - dR <= ctx.state.R * ctx.view.ns || rWorld + dR >= LIMIT_OUT * Rs)) {
       // tocou o buraco negro ou a casca-limite externa: some (engolida / quebrada)
       if (rWorld - dR <= ctx.state.R * ctx.view.ns) ripple(d.mesh.position, 0.3);
-      ctx.scene.remove(d.mesh); dust.splice(i, 1); continue;
+      dust.splice(i, 1); continue;
     }
     for (let j = 0; j < asteroids.length; j++) {
       const a = asteroids[j];
@@ -1271,6 +1274,13 @@ function updateDust(dt) {
     d.mesh.scale.setScalar(dR);
     d.mesh.rotateOnAxis(d.axis, d.spin * dt);
   }
+  for (let i = 0; i < dust.length; i++) {
+    const m = dust[i].mesh;
+    m.updateMatrix();
+    dustInstMesh.setMatrixAt(i, m.matrix);
+  }
+  dustInstMesh.count = dust.length;
+  dustInstMesh.instanceMatrix.needsUpdate = true;
   collideDust(Rs);
   if (dust.length < 70 && Math.random() < dt * 1.0) spawnDust();   // teto mais baixo: menos poeira parada na órbita
   // poeira nascendo da borda externa: da casca-limite, descendo para dentro
@@ -2195,9 +2205,16 @@ function damageShip(dmg, fromPos) {
 }
 
 /* ---------- colisões e atualização dos asteroides (sobre a casca) ---------- */
+const _ocCam = new T.Vector3();
+const _ocToA = new T.Vector3();
+const _ocClosest = new T.Vector3();
 function updateAsteroids(dt) {
   const spd = ctx.astRate() * ctx.state.slow;
   const Rs = ctx.shellR();
+  const hasCam = !!ctx.camera;
+  if (hasCam) _ocCam.copy(ctx.camera.position);
+  const rHoleOcc = ctx.state.R * ctx.view.ns * 0.94;
+  const rHoleOccSq = rHoleOcc * rHoleOcc;
   for (let i = asteroids.length - 1; i >= 0; i--) {
     const a = asteroids[i];
     const sl = ctx.slowF(a.mesh.position), th = a.w * spd * sl * dt;
@@ -2214,6 +2231,21 @@ function updateAsteroids(dt) {
     a.mesh.position.copy(a.dir).multiplyScalar(Rs * a.shell);
     a.mesh.scale.setScalar(aR);
     a.mesh.rotateOnAxis(a.axis, a.spin * (0.4 + spd * 0.6) * dt);
+    // Culling visual: sub-pixel ou ocluído atrás do horizonte de eventos (física e colisão preservadas)
+    if (hasCam) {
+      _ocToA.copy(a.mesh.position).sub(_ocCam);
+      const lenSq = _ocToA.lengthSq();
+      const camDist = Math.sqrt(lenSq);
+      let vis = (aR / Math.max(0.1, camDist)) >= 0.0014;
+      if (vis && lenSq > 1e-4) {
+        const t = -_ocCam.dot(_ocToA) / lenSq;
+        if (t > 0 && t < 1) {
+          _ocClosest.copy(_ocCam).addScaledVector(_ocToA, t);
+          if (_ocClosest.lengthSq() < rHoleOccSq && aR < rHoleOcc * 0.85) vis = false;
+        }
+      }
+      a.mesh.visible = vis;
+    }
     // tocar o horizonte do buraco negro ou a casca-limite externa destrói o asteroide
     const rWorld = a.shell * Rs;
     if (gs > 0.05 && (rWorld - aR <= ctx.state.R * ctx.view.ns || rWorld + aR >= LIMIT_OUT * Rs)) { consumeAsteroid(i, rWorld - aR <= ctx.state.R * ctx.view.ns); continue; }

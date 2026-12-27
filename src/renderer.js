@@ -603,6 +603,7 @@ const _bhProj = new T.Vector3();
 const _bhEdge = new T.Vector3();
 const _camRight = new T.Vector3();
 const _bhUv = new T.Vector2(0.5, 0.5);
+const sceneStats = { calls: 0, triangles: 0, points: 0, lines: 0 };
 
 function render() {
   ctx.updateRipples();
@@ -626,6 +627,10 @@ function render() {
   renderer.setRenderTarget(rtScene);
   renderer.clear();
   renderer.render(scene, camera);
+  sceneStats.calls = renderer.info.render.calls;
+  sceneStats.triangles = renderer.info.render.triangles;
+  sceneStats.points = renderer.info.render.points;
+  sceneStats.lines = renderer.info.render.lines;
 
   // pass 2: extração seletiva de brilho (neon ciano / carmesim)
   passBright.mat.uniforms.tDiffuse.value = rtScene.texture;
@@ -739,9 +744,11 @@ window.addEventListener('resize', resize);
     holeLight,
     lensTex,
     render,
+    renderer,
     resize,
     ringTex,
     scene,
+    sceneStats,
     shipLight,
     topN,
     topUp,

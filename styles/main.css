@@ -205,19 +205,23 @@
   body.touch #utils button{width:36px; height:36px;}
   body.touch #helpBtn{font-size:18px; color:#cbb8ff; border-color:rgba(160,130,255,.35); background:rgba(70,45,130,.35);}
   body.touch #muteBtn{color:#9fe8ff; border-color:rgba(110,220,255,.32); background:rgba(20,70,95,.35);}
-  /* painel de teste: só aparece com o modo INFO ligado */
-  #devPanel{position:fixed; right:max(14px, 0px); top:max(64px, calc(0px + 52px));
-    z-index:11; display:none; flex-direction:column; gap:6px; align-items:flex-end;}
+  /* painel de teste: faixa horizontal compacta e rolável abaixo do #perfMeter (não cobre a mira em 414px) */
+  #devPanel{position:fixed; left:12px; right:12px; top:116px;
+    z-index:11; display:none; flex-direction:row; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden;
+    gap:4px; padding:2px 0; align-items:center; scrollbar-width:none; -ms-overflow-style:none;
+    -webkit-overflow-scrolling:touch; pointer-events:auto;}
+  #devPanel::-webkit-scrollbar{display:none;}
   body.dev #devPanel{display:flex;}
   /* no celular o painel só aparece com o jogo pausado (como os botões auxiliares), para não cobrir a ação */
   body.touch #devPanel{display:none;}
-  body.touch.dev.paused #devPanel{display:flex; gap:5px;}
-  body.touch #devPanel button{padding:6px 10px; font-size:9px; letter-spacing:.08em;}
-  #devPanel button{pointer-events:auto; padding:8px 12px; border-radius:12px; border:1px solid rgba(120,255,190,.30);
-    background:rgba(10,24,18,.66); color:#b6ffd6; font:800 10px/1 inherit; letter-spacing:.12em; cursor:pointer;
+  body.touch.dev.paused #devPanel{display:flex; gap:4px;}
+  body.touch #devPanel button{padding:5px 8px; font-size:8.5px; letter-spacing:.06em;}
+  #devPanel button{pointer-events:auto; flex:0 0 auto; white-space:nowrap; padding:5px 8px; border-radius:999px;
+    border:1px solid rgba(120,255,190,.30); background:rgba(10,24,18,.58); color:#b6ffd6;
+    font:800 8.5px/1 inherit; letter-spacing:.06em; cursor:pointer;
     -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px);}
   #devPanel button:active{transform:scale(.96);}
-  #devPanel button.on{background:rgba(34,110,72,.85); color:#f2fff8; border-color:rgba(150,255,200,.85); box-shadow:0 0 18px rgba(80,255,170,.35);}
+  #devPanel button.on{background:rgba(34,110,72,.82); color:#f2fff8; border-color:rgba(150,255,200,.85); box-shadow:0 0 12px rgba(80,255,170,.30);}
   #helpPanel{position:fixed; right:max(16px, 0px); bottom:max(16px, 0px);
     z-index:14; width:min(330px, calc(390px - 32px)); padding:12px 14px; border-radius:14px; border:1px solid var(--line);
     background:rgba(8,12,22,.86); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
@@ -526,8 +530,9 @@ body.touch #utils{
   right:auto;
 }
 #devPanel{
-  top:calc(max(12px, env(safe-area-inset-top, 0px)) + 52px);
-  right:max(14px, env(safe-area-inset-right, 0px));
+  top:calc(env(safe-area-inset-top, 0px) + 116px);
+  left:calc(env(safe-area-inset-left, 0px) + 12px);
+  right:calc(env(safe-area-inset-right, 0px) + 12px);
 }
 #touch #stick, #touch #cross{
   bottom:calc(env(safe-area-inset-bottom, 0px) + 10px);

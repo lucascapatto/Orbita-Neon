@@ -812,7 +812,8 @@ const ui = {
 };
 ui.bestMenu.textContent = fmtScore(state.best);
 let lastHud = { score: -1, hull: -1, level: '', time: '', boss: '', vel: -1, bomb: '', bombBar: -1, missile: '', nitro: '', nitroOn: false, nitroWarm: false, heat: -1, overheat: false, dev: '' };
-let devFps = 60, devAcc = 0, devFrames = 0;
+let realFps = 60;
+let perfEmaMs = 16.67;
 
 function toast(title, small) {
   ui.toast.innerHTML = title + (small ? '<small>' + small + '</small>' : '');
@@ -1752,10 +1753,8 @@ function update(dt) {
       ui.bombVal.textContent = state.bombCD > 0 ? Math.ceil(state.bombCD) + 's' : 'PRONTA';
       ui.bombBox.classList.toggle('cool', state.bombCD > 0);
     }
-    devAcc += dt; devFrames++;
-    if (devAcc >= 0.5) { devFps = Math.round(devFrames / devAcc); devAcc = 0; devFrames = 0; }
     if (document.body.classList.contains('dev')) {
-      const dTxt = 'FPS ' + devFps + ' · AST ' + ctx.asteroids.length + ' · PÓ ' + ctx.dust.length + ' · NITRO ' + Math.round(state.nitroHeat * 100) + '% · CANHÃO ' + Math.round(state.heat * 100) + '%';
+      const dTxt = 'FPS ' + realFps + ' · ' + perfEmaMs.toFixed(1) + ' ms · AST ' + ctx.asteroids.length + ' · PÓ ' + ctx.dust.length + ' · NITRO ' + Math.round(state.nitroHeat * 100) + '% · CANHÃO ' + Math.round(state.heat * 100) + '%';
       if (lastHud.dev !== dTxt) { lastHud.dev = dTxt; ui.devInfo.textContent = dTxt; }
     }
     const lim = shipState.lim, lb = $('limBox');
@@ -1987,7 +1986,6 @@ function toggleMute() {
 // Medidor discreto de FPS e frame-time (visível somente quando body.dev está ativo via botão INFO)
 const perfMeterEl = document.getElementById('perfMeter');
 let perfLastNow = performance.now();
-let perfEmaMs = 16.67;
 let perfLastDraw = 0;
 
 let qAcc = 0, qFrames = 0;
@@ -1997,11 +1995,11 @@ function loop() {
   const _frameMs = Math.max(0.1, _now - perfLastNow);
   perfLastNow = _now;
   perfEmaMs = perfEmaMs + (Math.min(250, _frameMs) - perfEmaMs) * PERF_METER_CFG.emaAlpha;
+  realFps = Math.round(1000 / Math.max(1, perfEmaMs));
   if (perfMeterEl && document.body.classList.contains('dev') && (_now - perfLastDraw >= PERF_METER_CFG.updateIntervalMs)) {
     perfLastDraw = _now;
-    const _fps = Math.round(1000 / Math.max(1, perfEmaMs));
-    perfMeterEl.textContent = _fps + ' FPS · ' + perfEmaMs.toFixed(1) + ' ms';
-    perfMeterEl.className = _fps >= 50 ? 'ok' : (_fps >= 30 ? 'warn' : 'low');
+    perfMeterEl.textContent = realFps + ' FPS · ' + perfEmaMs.toFixed(1) + ' ms';
+    perfMeterEl.className = realFps >= 50 ? 'ok' : (realFps >= 30 ? 'warn' : 'low');
   }
   const raw = clock.getDelta();
   const dt = Math.min(0.05, raw);
@@ -2065,6 +2063,26 @@ window.__HORIZONTE__ = {
   findTarget, unbind: ctx.unbind, grains: ctx.grains, toggleOrbit, toggleLock, lockCandidate,
   get particleCount() { return ctx.getParticleCount(); },
   get grainCount() { return ctx.getGrainCount(); },
+  getPerfStats() {
+    const ri = ctx.renderer.info;
+    const ss = ctx.sceneStats || ri.render;
+    return {
+      fps: realFps,
+      frameMs: Number(perfEmaMs.toFixed(2)),
+      qScale: Number(ctx.qScale.toFixed(3)),
+      calls: ss.calls,
+      triangles: ss.triangles,
+      lines: ss.lines,
+      points: ss.points,
+      geometries: ri.memory.geometries,
+      textures: ri.memory.textures,
+      programs: ri.programs ? ri.programs.length : 0,
+      particleCount: ctx.getParticleCount(),
+      grainCount: ctx.getGrainCount(),
+      asteroids: ctx.asteroids.length,
+      dust: ctx.dust.length,
+    };
+  },
   killAll() { for (let i = ctx.asteroids.length - 1; i >= 0; i--) { state.kills++; addScore(25); ctx.removeAsteroid(i, true); } },
   dust: ctx.dust, decor: ctx.decor, hitAsteroid: ctx.hitAsteroid, splitAsteroid: ctx.splitAsteroid, collideAsteroids: ctx.collideAsteroids, AST_TIERS, spawnDust: ctx.spawnDust, dustBurst: ctx.dustBurst,
   spawnRadialAsteroid: ctx.spawnRadialAsteroid, consumeAsteroid: ctx.consumeAsteroid, astRadius, dustRadius, dustContactR, limitSizeF, horizonFrac, LIMIT_OUT, collideDust: ctx.collideDust, toggleShells: ctx.toggleShells, astShellWires: ctx.astShellWires, holeShellWire: ctx.holeShellWire, setCamMode, toggleCamMode, SHELL_DEV: ctx.SHELL_DEV, applyShellDevHighlight: ctx.applyShellDevHighlight,

@@ -1,7 +1,8 @@
 // Órbita Neon — Camada de entrada (teclado, mouse, controles touch, giroscópio e gamepad)
-// Fase 1: controles e botão INFO (body.dev) preservados integralmente.
+// Fase 4: controles touch responsivos, feedback háptico seguro e botão INFO (body.dev).
 
 import {
+  HAPTIC_CFG,
   LEVELS,
   MATCH_TIME,
   MAX_SCORE,
@@ -11,6 +12,16 @@ import { Sound } from './audio.js';
 const T = window.THREE;
 
 export function createInput(ctx) {
+// Feedback háptico seguro (Android Chrome/TWA/WebView); ignora se indisponível ou aba oculta
+function haptic(kind) {
+  try {
+    if (document.hidden || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
+    const pattern = HAPTIC_CFG[kind] !== undefined ? HAPTIC_CFG[kind] : HAPTIC_CFG.ui;
+    return !!navigator.vibrate(pattern);
+  } catch (e) {
+    return false;
+  }
+}
 /* ======================================================================
    ENTRADA
    ====================================================================== */
@@ -232,12 +243,13 @@ stickR.addEventListener('pointerdown', (e) => {
 });
 stickR.addEventListener('pointermove', (e) => { if (stickRId === e.pointerId) stickRMove(e); });
 ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => stickR.addEventListener(ev, (e) => { if (stickRId === e.pointerId) stickRReset(); }));
-bombBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); ctx.useBomb(); });
+bombBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); haptic('bomb'); ctx.useBomb(); });
 function toggleNitro() {
   if (ctx.state.mode !== 'playing') return;
-  if (ctx.state.nitroArmed) { ctx.state.nitroArmed = false; return; }
+  if (ctx.state.nitroArmed) { ctx.state.nitroArmed = false; haptic('ui'); return; }
   if (ctx.state.nitroLock || ctx.state.nitro < 0.10) return;   // abaixo de 10% não arma: ligaria e zeraria no mesmo toque
   ctx.state.nitroArmed = true;
+  haptic('nitro');
 }
 const nitroBtn = document.getElementById('nitroBtn');
 nitroBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); toggleNitro(); });
@@ -330,10 +342,10 @@ function setDevMode(on) {
   // o INFO mostra só o diagnóstico: as cascas não mudam de aparência
 }
 setDevMode(false);
-devBtn.addEventListener('click', () => { devBtn.blur(); setDevMode(!document.body.classList.contains('dev')); });
-missileBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); ctx.fireMissile(); });
+devBtn.addEventListener('click', () => { devBtn.blur(); haptic('ui'); setDevMode(!document.body.classList.contains('dev')); });
+missileBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); haptic('missile'); ctx.fireMissile(); });
 const fireBtn = document.getElementById('fireBtn');
-fireBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); input.fire = true; if (!ctx.state.overheat) input.burst = true; });
+fireBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); haptic('fire'); input.fire = true; if (!ctx.state.overheat) input.burst = true; });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => fireBtn.addEventListener(ev, (e) => { e.preventDefault(); input.fire = false; }));
 const isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window);
 if (isTouch) document.body.classList.add('touch');
@@ -390,6 +402,7 @@ refreshDevToggles();
     dead,
     devSummonEnemy,
     dz,
+    haptic,
     input,
     isTouch,
     look,

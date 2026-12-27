@@ -1,0 +1,43 @@
+{
+  "packageId": "com.lucascapatto.orbitaneon",
+  "host": "SEU-DOMINIO-HTTPS-AQUI.example.com",
+  "name": "Órbita Neon",
+  "launcherName": "Órbita Neon",
+  "display": "fullscreen",
+  "themeColor": "#050B1A",
+  "themeColorDark": "#050B1A",
+  "navigationColor": "#050B1A",
+  "navigationColorDark": "#050B1A",
+  "navigationDividerColor": "#050B1A",
+  "navigationDividerColorDark": "#050B1A",
+  "backgroundColor": "#050B1A",
+  "enableNotifications": false,
+  "startUrl": "/index.html",
+  "iconUrl": "https://SEU-DOMINIO-HTTPS-AQUI.example.com/assets/icons/icon-512.png",
+  "maskableIconUrl": "https://SEU-DOMINIO-HTTPS-AQUI.example.com/assets/icons/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "orbita-neon"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://SEU-DOMINIO-HTTPS-AQUI.example.com/manifest.json",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": false,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://SEU-DOMINIO-HTTPS-AQUI.example.com/",
+  "minSdkVersion": 24,
+  "orientation": "any",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "appVersion": "1"
+}

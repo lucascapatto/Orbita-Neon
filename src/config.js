@@ -225,3 +225,14 @@ export const AUDIO_CFG = {
     bossKill: { depth: 0.10, hold: 0.55, release: 0.90 },
   },
 };
+
+// Padrões de feedback háptico para controles touch e impactos Android (Fase 4)
+export const HAPTIC_CFG = {
+  fire: 8,
+  missile: [14, 24, 18],
+  bomb: [28, 30, 45],
+  nitro: 16,
+  hit: [35, 25, 35],
+  bossKill: [40, 30, 60, 30, 80],
+  ui: 10,
+};

@@ -1567,6 +1567,7 @@ function hitBoss(dmg, hx, hy, hz) {
     ctx.addScore(25000);
     Sound.bomb(ctx.panFromWorld(bossShip.position));
     Sound.duck('bossKill');
+    if (ctx.haptic) ctx.haptic('bossKill');
     ctx.startVictoryDive();
   } else {
     Sound.pickup(ctx.panFromWorld(bossShip.position));
@@ -2142,6 +2143,7 @@ function damageShip(dmg, fromPos) {
   ctx.triggerHitstop(VFX_CFG.hitstop.shipHurt);
   ctx.state.combo = 0; ctx.state.comboT = 0;
   Sound.hit(fromPos ? ctx.panFromWorld(fromPos) : 0);
+  if (ctx.haptic) ctx.haptic('hit');
   // faíscas no casco
   for (let k = 0; k < 16; k++) {
     emitParticle(ship.position.x, ship.position.y, ship.position.z, ctx.rnd(-9, 9), ctx.rnd(-5, 9), ctx.rnd(-9, 9), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.4, 0.8), 0.3, 0.2, 1.6);

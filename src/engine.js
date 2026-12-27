@@ -2075,5 +2075,16 @@ window.__HORIZONTE__ = {
   bossState, bossBullets: ctx.bossBullets, spawnBoss: ctx.spawnBoss, hitBoss: ctx.hitBoss, clearBoss: ctx.clearBoss, updateBoss: ctx.updateBoss, updateBossBullets: ctx.updateBossBullets, updateBullets: ctx.updateBullets, fireBossBullet: ctx.fireBossBullet, fireBossSeeker: ctx.fireBossSeeker, resetBossAI,
 };
 
+// Registro seguro do Service Worker offline-first (Fase 4: PWA / TWA)
+if (
+  typeof navigator !== 'undefined' &&
+  'serviceWorker' in navigator &&
+  typeof location !== 'undefined' &&
+  (location.protocol === 'https:' || location.protocol === 'http:')
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js', { scope: './' }).catch(() => {});
+  });
+}
 
 })();

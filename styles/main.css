@@ -510,3 +510,67 @@ body.dev #perfMeter{display:flex;}
 #perfMeter.warn{color:#ffd87a; border-color:rgba(255,216,122,.45);}
 #perfMeter.low{color:#ff7b89; border-color:rgba(255,95,115,.55);}
 
+/* ---------- Fase 4: safe-area-inset (notch / barra de gestos Android / PWA fullscreen) ---------- */
+#hud{
+  padding-top:max(14px, env(safe-area-inset-top, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+  padding-bottom:max(14px, env(safe-area-inset-bottom, 0px));
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+}
+#utils{
+  top:max(12px, env(safe-area-inset-top, 0px));
+  right:max(12px, env(safe-area-inset-right, 0px));
+}
+body.touch #utils{
+  left:max(14px, env(safe-area-inset-left, 0px));
+  right:auto;
+}
+#devPanel{
+  top:calc(max(12px, env(safe-area-inset-top, 0px)) + 52px);
+  right:max(14px, env(safe-area-inset-right, 0px));
+}
+#touch #stick, #touch #cross{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 10px);
+}
+#touch #stick{left:calc(env(safe-area-inset-left, 0px) + 6px);}
+#touch #cross{right:calc(env(safe-area-inset-right, 0px) + 6px);}
+#touch #fireBtn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
+  right:calc(env(safe-area-inset-right, 0px) + 119px) !important;
+}
+#touch #bombBtn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
+  left:calc(env(safe-area-inset-left, 0px) + 119px) !important;
+}
+#touch #missileBtn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 86px) !important;
+  right:calc(env(safe-area-inset-right, 0px) + 111px) !important;
+}
+#touch #lockBtn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 86px) !important;
+  left:calc(env(safe-area-inset-left, 0px) + 111px) !important;
+}
+#touch #btn3Btn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 124px) !important;
+  right:calc(env(safe-area-inset-right, 0px) + 63px) !important;
+}
+#touch #orbBtn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 124px) !important;
+  left:calc(env(safe-area-inset-left, 0px) + 63px) !important;
+}
+#touch #nitroBtn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 123px) !important;
+  right:calc(env(safe-area-inset-right, 0px) + 5px) !important;
+}
+#touch #btn4Btn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 123px) !important;
+  left:calc(env(safe-area-inset-left, 0px) + 5px) !important;
+}
+body.touch #hud{
+  padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 266px);
+}
+#perfMeter{
+  top:calc(env(safe-area-inset-top, 0px) + 92px);
+  left:calc(env(safe-area-inset-left, 0px) + 16px);
+}
+

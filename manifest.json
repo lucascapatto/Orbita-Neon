@@ -1,0 +1,36 @@
+{
+  "name": "Órbita Neon",
+  "short_name": "Órbita Neon",
+  "description": "Combate orbital em 3D ao redor de um buraco negro com alto contraste neon (ciano vs. vermelho-carmesim).",
+  "id": "./index.html",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#050B1A",
+  "theme_color": "#050B1A",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "categories": ["games", "action"],
+  "icons": [
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

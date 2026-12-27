@@ -154,3 +154,41 @@ export const PERF_METER_CFG = {
   emaAlpha: 0.15,
   updateIntervalMs: 200,
 };
+
+// Parâmetros de pós-processamento, lente gravitacional, paralaxe, hitstop e camera shake (Fase 2)
+export const VFX_CFG = {
+  bloom: {
+    threshold: 0.56,
+    knee: 0.42,
+    chromaBoost: 0.45,
+    tightWeight: 0.62,
+    wideWeight: 0.52,
+    qScaleWideMin: 0.72,
+    qScalePasses2Min: 0.80,
+  },
+  lens: {
+    strength: 0.042,
+    maxOffset: 0.055,
+    outerMul: 3.4,
+    qScaleMin: 0.60,
+  },
+  ca: {
+    base: 0.0035,
+    hurtBoost: 0.022,
+    flashBoost: 0.008,
+    shakeBoost: 0.006,
+  },
+  hitstop: {
+    bigAst: 0.032,
+    shipHurt: 0.048,
+    bossMissile: 0.036,
+    bossKill: 0.075,
+    slowScale: 0.04,
+  },
+  shake: {
+    decay: 2.35,
+    posAmp: 0.52,
+    rollAmp: 0.038,
+    dirKick: 0.42,
+  },
+};

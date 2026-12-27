@@ -69,6 +69,7 @@ import {
   SHIP_TAIL_X,
   START_SHELL,
   TAU,
+  VFX_CFG,
 } from './config.js';
 import { Sound } from './audio.js';
 
@@ -528,7 +529,13 @@ const pMat = new T.ShaderMaterial({
 const pPoints = new T.Points(pGeo, pMat);
 pPoints.frustumCulled = false;
 ctx.scene.add(pPoints);
-const plist = [];
+// Pool fixo de partículas (zero alocações em runtime, remoção O(1) por swap)
+const plist = Array.from({ length: P_MAX }, () => ({
+  x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
+  life: 0, maxLife: 1, size: 1, r: 1, g: 1, b: 1, grav: 0, drag: 1.5,
+}));
+let pCount = 0;
+const getParticleCount = () => pCount;
 const _v1 = new T.Vector3(), _v2 = new T.Vector3();
 const _pv = new T.Vector3(), _seg = new T.Vector3(), _cp = new T.Vector3();
 const puffs = [];   // nuvens de poeira (poucas, por causa do celular)
@@ -553,45 +560,83 @@ function updatePuffs(dt) {
     c.sp.visible = k < 1;
   }
 }
-// grãos: objetos minúsculos que saem da poeira, quicam nas pedras e somem (um só desenho para todos)
-const grains = [];
+// grãos: pool fixo de objetos minúsculos que saem da poeira, quicam nas pedras e somem (sem clone/shift)
+const grains = Array.from({ length: GRAIN_MAX }, () => ({
+  shell: 1, p: new T.Vector3(), v: new T.Vector3(), r: 1, t: 0, life: 1, size: 0.02, rot: 0, spin: 0,
+}));
+let grainCount = 0;
+let grainCursor = 0;
+const getGrainCount = () => grainCount;
+const _allShells = [1, ...LEVEL_SHELLS];
+const _gd = new T.Vector3(), _gup = new T.Vector3();
 let grainMesh = null;
 const _gm = new T.Object3D(), _gn = new T.Vector3();
 function spawnGrains(pos, radius, vel) {
   const n = Math.min(14, Math.round(5 + radius * 8));
+  const posLen = pos.length();
+  const here = posLen / Math.max(1e-4, ctx.shellR());
+  let shell = _allShells[0];
+  let bestD = Math.abs(shell - here);
+  for (let s = 1; s < _allShells.length; s++) {
+    const d = Math.abs(_allShells[s] - here);
+    if (d < bestD) { bestD = d; shell = _allShells[s]; }
+  }
+  _gup.copy(pos).normalize();
+  const baseSize = ctx.view.obj * ctx.wscale();
   for (let k = 0; k < n; k++) {
-    const d = new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize();
-    const v = d.clone().multiplyScalar(radius * ctx.rnd(0.6, 2.6));
-    if (vel) v.add(vel);
-    const up = pos.clone().normalize();
-    const vr = v.dot(up);
-    v.addScaledVector(up, -vr);
-    if (grains.length >= GRAIN_MAX) grains.shift();   // cheio: sai o mais antigo
-    const shells = [1, ...LEVEL_SHELLS], here = pos.length() / ctx.shellR();
-    const shell = shells.reduce((b, x) => Math.abs(x - here) < Math.abs(b - here) ? x : b);
-    grains.push({ shell, p: pos.clone().addScaledVector(d, radius * 0.3), v, r: pos.length(), t: 0, life: ctx.rnd(35, 60),
-      size: ctx.rnd(0.012, 0.024) * ctx.view.obj * ctx.wscale(), rot: ctx.rnd(0, 6), spin: ctx.rnd(-4, 4) });
+    _gd.set(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize();
+    let idx;
+    if (grainCount < GRAIN_MAX) {
+      idx = grainCount++;
+    } else {
+      idx = grainCursor;
+      grainCursor = (grainCursor + 1) % GRAIN_MAX;
+    }
+    const g = grains[idx];
+    g.v.copy(_gd).multiplyScalar(radius * ctx.rnd(0.6, 2.6));
+    if (vel) g.v.add(vel);
+    const vr = g.v.dot(_gup);
+    g.v.addScaledVector(_gup, -vr);
+    g.p.copy(pos).addScaledVector(_gd, radius * 0.3);
+    g.shell = shell;
+    g.r = posLen;
+    g.t = 0;
+    g.life = ctx.rnd(35, 60);
+    g.size = ctx.rnd(0.012, 0.024) * baseSize;
+    g.rot = ctx.rnd(0, 6);
+    g.spin = ctx.rnd(-4, 4);
   }
 }
 function updateGrains(dt) {
   if (!grainMesh) {
-    if (!grains.length) return;
+    if (!grainCount) return;
     grainMesh = new T.InstancedMesh(dustGeo, dustMat, GRAIN_MAX);
     grainMesh.frustumCulled = false;
     ctx.scene.add(grainMesh);
   }
-  for (let i = grains.length - 1; i >= 0; i--) {
+  const Rs = ctx.shellR();
+  const cruzeiro = 0.34 * Math.max(1e-4, ctx.astRate() * ctx.state.slow) * Rs;
+  const rLerp = 1 - Math.exp(-0.9 * dt);
+  for (let i = grainCount - 1; i >= 0; i--) {
     const g = grains[i];
     g.t += dt;
-    if (g.t >= g.life) { grains[i] = grains[grains.length - 1]; grains.pop(); continue; }
-    const Rs = ctx.shellR();
-    g.r += (g.shell * Rs - g.r) * (1 - Math.exp(-0.9 * dt));      // assenta na casca mais próxima
-    const cruzeiro = 0.34 * Math.max(1e-4, ctx.astRate() * ctx.state.slow) * Rs, vl = g.v.length();   // passo das pedras
+    if (g.t >= g.life) {
+      grainCount--;
+      if (i < grainCount) {
+        const tmp = grains[i];
+        grains[i] = grains[grainCount];
+        grains[grainCount] = tmp;
+      }
+      continue;
+    }
+    g.r += (g.shell * Rs - g.r) * rLerp;      // assenta na casca mais próxima
+    const vl = g.v.length();                  // passo das pedras
     if (vl > 1e-5) g.v.multiplyScalar(ctx.damp(vl, cruzeiro, 0.8, dt) / vl);
     g.p.addScaledVector(g.v, dt).setLength(g.r);
     _gn.copy(g.p).normalize();
     g.v.addScaledVector(_gn, -g.v.dot(_gn));
-    for (const a of asteroids) {                  // quica nas pedras
+    for (let j = 0; j < asteroids.length; j++) {  // quica nas pedras
+      const a = asteroids[j];
       const rr = ctx.astRadius(a) + g.size;
       if (g.p.distanceToSquared(a.mesh.position) >= rr * rr) continue;
       _gn.copy(g.p).sub(a.mesh.position).normalize();
@@ -601,7 +646,7 @@ function updateGrains(dt) {
       break;
     }
   }
-  for (let i = 0; i < grains.length; i++) {
+  for (let i = 0; i < grainCount; i++) {
     const g = grains[i];
     g.rot += g.spin * dt;
     _gm.position.copy(g.p);
@@ -610,24 +655,46 @@ function updateGrains(dt) {
     _gm.updateMatrix();
     grainMesh.setMatrixAt(i, _gm.matrix);
   }
-  grainMesh.count = grains.length;
+  grainMesh.count = grainCount;
   grainMesh.instanceMatrix.needsUpdate = true;
 }
-function clearPuffs() { grains.length = 0; if (grainMesh) grainMesh.count = 0; for (const c of puffs) { c.t = c.life; c.sp.visible = false; } }
+function clearPuffs() {
+  grainCount = 0;
+  grainCursor = 0;
+  if (grainMesh) grainMesh.count = 0;
+  for (const c of puffs) { c.t = c.life; c.sp.visible = false; }
+}
+function clearParticles() {
+  pCount = 0;
+  pGeo.setDrawRange(0, 0);
+}
 function emitParticle(px, py, pz, vx, vy, vz, life, size, r, g, b, grav, drag) {
-  if (plist.length >= P_MAX) return;
+  if (pCount >= P_MAX) return;
   const ws = ctx.wscale();                 // o efeito encolhe junto com o mundo (a nave e o que voa)
-  size *= ws; vx *= ws; vy *= ws; vz *= ws;
-  plist.push({ x: px, y: py, z: pz, vx, vy, vz, life, maxLife: life, size, r, g, b, grav: grav || 0, drag: drag === undefined ? 1.5 : drag });
+  const p = plist[pCount++];
+  p.x = px; p.y = py; p.z = pz;
+  p.vx = vx * ws; p.vy = vy * ws; p.vz = vz * ws;
+  p.life = life; p.maxLife = life > 1e-4 ? life : 1e-4;
+  p.size = size * ws;
+  p.r = r; p.g = g; p.b = b;
+  p.grav = grav || 0;
+  p.drag = drag === undefined ? 1.5 : drag;
 }
 function updateParticles(dt) {
   updatePuffs(dt);
   updateGrains(dt);
-  let n = 0;
-  for (let i = plist.length - 1; i >= 0; i--) {
+  for (let i = pCount - 1; i >= 0; i--) {
     const p = plist[i];
     p.life -= dt;
-    if (p.life <= 0) { plist[i] = plist[plist.length - 1]; plist.pop(); continue; }
+    if (p.life <= 0) {
+      pCount--;
+      if (i < pCount) {
+        const tmp = plist[i];
+        plist[i] = plist[pCount];
+        plist[pCount] = tmp;
+      }
+      continue;
+    }
     if (p.grav > 0) {
       const d2 = p.x * p.x + p.y * p.y + p.z * p.z;
       const d = Math.sqrt(d2) || 1;
@@ -638,16 +705,15 @@ function updateParticles(dt) {
     p.vx *= dr; p.vy *= dr; p.vz *= dr;
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
   }
-  for (let i = 0; i < plist.length; i++) {
+  for (let i = 0; i < pCount; i++) {
     const p = plist[i];
     const k = p.life / p.maxLife;
-    pPos[n * 3] = p.x; pPos[n * 3 + 1] = p.y; pPos[n * 3 + 2] = p.z;
-    pCol[n * 3] = p.r; pCol[n * 3 + 1] = p.g; pCol[n * 3 + 2] = p.b;
-    pSize[n] = p.size * (0.35 + 0.65 * k);
-    pAlpha[n] = k * k * 1.2;
-    n++;
+    pPos[i * 3] = p.x; pPos[i * 3 + 1] = p.y; pPos[i * 3 + 2] = p.z;
+    pCol[i * 3] = p.r; pCol[i * 3 + 1] = p.g; pCol[i * 3 + 2] = p.b;
+    pSize[i] = p.size * (0.35 + 0.65 * k);
+    pAlpha[i] = k * k * 1.2;
   }
-  pGeo.setDrawRange(0, n);
+  pGeo.setDrawRange(0, pCount);
   pGeo.attributes.position.needsUpdate = true;
   pGeo.attributes.aColor.needsUpdate = true;
   pGeo.attributes.aSize.needsUpdate = true;
@@ -1495,7 +1561,8 @@ function hitBoss(dmg, hx, hy, hz) {
         1.0, hot ? ctx.rnd(0.2, 0.55) : 0.85, hot ? ctx.rnd(0.08, 0.25) : 0.5, 0.45, 1.1);
     }
     ctx.state.flash = 1.0;
-    ctx.state.shake = 1.2;
+    ctx.addShake(1.25, bossShip.position);
+    ctx.triggerHitstop(VFX_CFG.hitstop.bossKill);
     ctx.state.kills++;
     ctx.addScore(25000);
     Sound.bomb();
@@ -1997,7 +2064,8 @@ function updateMissiles(dt) {
         for (let k = 0; k < 28; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-8, 8), ctx.rnd(-6, 9), ctx.rnd(-8, 8), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.25, 0.55), 0.25, 0.1, 2);
         hitBoss(25, p.x, p.y, p.z);
         Sound.boom(true);
-        ctx.state.shake = Math.max(ctx.state.shake, 0.55);
+        ctx.addShake(0.60, p);
+        ctx.triggerHitstop(VFX_CFG.hitstop.bossMissile);
         continue;
       }
     }
@@ -2021,7 +2089,7 @@ function updateMissiles(dt) {
       a.hp = Math.min(a.hp, 1);
       hitAsteroid(hit, p.x, p.y, p.z);
       Sound.boom(true);
-      ctx.state.shake = Math.max(ctx.state.shake, 0.45);
+      ctx.addShake(0.45, p);
       continue;
     }
     pos.add(_v1);
@@ -2069,7 +2137,8 @@ function damageShip(dmg, fromPos) {
   ctx.state.shieldPulse = 1;
   if (fromPos && fromPos.isVector3) shieldImpactDir.copy(fromPos).sub(ship.position).normalize();
   ctx.state.hurt = 1;
-  ctx.state.shake = 1;
+  ctx.addShake(1.0, fromPos);
+  ctx.triggerHitstop(VFX_CFG.hitstop.shipHurt);
   ctx.state.combo = 0; ctx.state.comboT = 0;
   Sound.hit();
   // faíscas no casco
@@ -2234,7 +2303,10 @@ function hitAsteroid(j, hx, hy, hz) {
     ctx.state.kills++;
     ctx.addScore(gain);
     if (!bombing || ctx.state.time - bombSom > 0.12) { Sound.boom(T0 === AST_TIERS.big); if (bombing) bombSom = ctx.state.time; }
-    if (!bombing) ctx.state.shake = Math.max(ctx.state.shake, 0.25 + a.radius * 0.12);   // a bomba não vibra a tela
+    if (!bombing) {
+      ctx.addShake((T0 === AST_TIERS.big ? 0.35 : 0.25) + a.radius * 0.12, a.mesh.position);   // a bomba não vibra a tela
+      if (T0 === AST_TIERS.big) ctx.triggerHitstop(VFX_CFG.hitstop.bigAst);
+    }
     const push = a.mesh.position.clone().sub(a.hitAt);
     removeAsteroid(j, true);
     if (T0.next) splitAsteroid(dir0, vel0, rad0, T0.next, shell0, a.vr, a.w, push.lengthSq() > 1e-4 ? push : null);
@@ -2475,6 +2547,7 @@ function updateRipples() {
     clearAsteroids,
     clearBoss,
     clearDust,
+    clearParticles,
     clearPuffs,
     collideAsteroids,
     collideDust,
@@ -2491,6 +2564,8 @@ function updateRipples() {
     fireBossSeeker,
     fireBullet,
     fireMissile,
+    getGrainCount,
+    getParticleCount,
     grains,
     halo,
     haloMat,
@@ -2524,6 +2599,7 @@ function updateRipples() {
     spawnBoss,
     spawnBound,
     spawnDust,
+    spawnGrains,
     spawnRadialAsteroid,
     splitAsteroid,
     toggleHitShells,

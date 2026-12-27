@@ -489,7 +489,7 @@
 #perfMeter{
   display:none;
   position:absolute;
-  top:56px;
+  top:92px;
   left:16px;
   z-index:60;
   pointer-events:none;

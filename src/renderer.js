@@ -1,9 +1,10 @@
 // Órbita Neon — Módulo de renderização WebGL, pós-processamento e céu procedural
-// Fase 1: instâncias fixas (_renderSize, _diskNormal, _ringQ) reutilizadas entre frames.
+// Fase 2: bloom seletivo dual-scale, lente gravitacional, paralaxe 4 camadas e CA dinâmica escalados por qScale.
 
 import {
   SKY_R,
   TAU,
+  VFX_CFG,
 } from './config.js';
 
 const T = window.THREE;
@@ -166,6 +167,8 @@ const rtScene = new T.WebGLRenderTarget(2, 2, Object.assign({}, rtOpts, { depthB
 const rtBright = new T.WebGLRenderTarget(2, 2, rtOpts);
 const rtBlurA = new T.WebGLRenderTarget(2, 2, rtOpts);
 const rtBlurB = new T.WebGLRenderTarget(2, 2, rtOpts);
+const rtBlurWideA = new T.WebGLRenderTarget(2, 2, rtOpts);
+const rtBlurWideB = new T.WebGLRenderTarget(2, 2, rtOpts);
 
 const fsCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const fsGeo = new T.PlaneGeometry(2, 2);
@@ -176,11 +179,23 @@ function makePass(frag, uniforms) {
   sc.add(new T.Mesh(fsGeo, mat));
   return { scene: sc, mat };
 }
+// Extração seletiva de brilho: combina luminância + croma para destacar emissivos neon (ciano vs. carmesim)
 const passBright = makePass(
-  'uniform sampler2D tDiffuse; uniform float uThreshold; uniform float uKnee; varying vec2 vUv;\n' +
-  'void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb; float l = dot(c, vec3(0.2126,0.7152,0.0722));\n' +
-  '  float w = smoothstep(uThreshold, uThreshold + uKnee, l); gl_FragColor = vec4(c * w, 1.0); }',
-  { tDiffuse: { value: null }, uThreshold: { value: 0.58 }, uKnee: { value: 0.5 } }
+  'uniform sampler2D tDiffuse; uniform float uThreshold; uniform float uKnee; uniform float uChromaBoost; varying vec2 vUv;\n' +
+  'void main(){\n' +
+  '  vec3 c = texture2D(tDiffuse, vUv).rgb;\n' +
+  '  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));\n' +
+  '  float ch = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));\n' +
+  '  float score = l + ch * uChromaBoost;\n' +
+  '  float w = smoothstep(uThreshold, uThreshold + uKnee, score);\n' +
+  '  gl_FragColor = vec4(c * w, 1.0);\n' +
+  '}',
+  {
+    tDiffuse: { value: null },
+    uThreshold: { value: VFX_CFG.bloom.threshold },
+    uKnee: { value: VFX_CFG.bloom.knee },
+    uChromaBoost: { value: VFX_CFG.bloom.chromaBoost },
+  }
 );
 const passBlur = makePass(
   'uniform sampler2D tDiffuse; uniform vec2 uDir; varying vec2 vUv;\n' +
@@ -190,24 +205,74 @@ const passBlur = makePass(
   '  gl_FragColor = vec4(s, 1.0); }',
   { tDiffuse: { value: null }, uDir: { value: new T.Vector2() } }
 );
+// Composição final: lente gravitacional, aberração cromática dinâmica, bloom dual-scale e ACES Filmic leve
 const passComp = makePass(
-  'uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uTime; uniform float uFlash; uniform float uHurt; uniform float uFade; varying vec2 vUv;\n' +
+  'uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tBloomWide;\n' +
+  'uniform float uTime; uniform float uFlash; uniform float uHurt; uniform float uShake; uniform float uFade;\n' +
+  'uniform float uTightW; uniform float uWideW;\n' +
+  'uniform vec2 uBhUv; uniform float uBhRad; uniform float uAspect; uniform float uLensStrength;\n' +
+  'uniform float uMaxLensOffset; uniform float uLensOuterMul;\n' +
+  'uniform float uCaBase; uniform float uCaHurt; uniform float uCaFlash; uniform float uCaShake;\n' +
+  'varying vec2 vUv;\n' +
   'float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\n' +
+  'vec3 acesLight(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }\n' +
   'void main(){\n' +
+  '  vec2 lUv = vUv;\n' +
+  '  if (uLensStrength > 0.0001 && uBhRad > 0.001) {\n' +
+  '    vec2 toBh = vUv - uBhUv;\n' +
+  '    vec2 aspectD = vec2(toBh.x * uAspect, toBh.y);\n' +
+  '    float dist = length(aspectD);\n' +
+  '    float innerR = uBhRad * 0.92;\n' +
+  '    float outerR = max(innerR + 0.05, uBhRad * uLensOuterMul);\n' +
+  '    if (dist > 0.0005 && dist < outerR) {\n' +
+  '      float fall = 1.0 - smoothstep(innerR, outerR, dist);\n' +
+  '      float mask = smoothstep(innerR * 0.72, innerR * 1.18, dist);\n' +
+  '      float bend = (uLensStrength * uBhRad / max(dist, innerR)) * fall * fall * mask;\n' +
+  '      bend = min(bend, uMaxLensOffset);\n' +
+  '      vec2 dirN = aspectD / dist;\n' +
+  '      lUv = clamp(vUv - vec2(dirN.x / max(uAspect, 0.2), dirN.y) * bend, vec2(0.001), vec2(0.999));\n' +
+  '    }\n' +
+  '  }\n' +
   '  vec2 d = vUv - 0.5; float r2 = dot(d, d);\n' +
-  '  vec2 ca = d * r2 * 0.010;\n' +
-  '  vec3 base = vec3(texture2D(tScene, vUv + ca).r, texture2D(tScene, vUv).g, texture2D(tScene, vUv - ca).b);\n' +
-  '  vec3 bloom = texture2D(tBloom, vUv).rgb;\n' +
-  '  vec3 col = base + bloom * 0.95;\n' +
-  '  col = col / (1.0 + col * 0.20);\n' +
-  '  col += vec3(1.0, 0.72, 0.42) * uFlash * 0.30;\n' +
-  '  float vig = smoothstep(0.92, 0.28, length(d * vec2(1.0, 0.92)) * 1.12);\n' +
-  '  col *= mix(0.42, 1.0, vig);\n' +
-  '  col = mix(col, col * vec3(1.0, 0.42, 0.38) + vec3(0.34, 0.02, 0.02) * (1.0 - vig), uHurt * 0.85);\n' +
-  '  col += (hash(vUv * 900.0 + uTime) - 0.5) * 0.022;\n' +
+  '  float caAmt = uCaBase + uHurt * uHurt * uCaHurt + uFlash * uCaFlash + uShake * uCaShake;\n' +
+  '  vec2 ca = d * (0.28 + r2 * 2.1) * caAmt;\n' +
+  '  vec3 base = vec3(\n' +
+  '    texture2D(tScene, clamp(lUv + ca * 1.15, vec2(0.001), vec2(0.999))).r,\n' +
+  '    texture2D(tScene, lUv).g,\n' +
+  '    texture2D(tScene, clamp(lUv - ca * 0.95, vec2(0.001), vec2(0.999))).b\n' +
+  '  );\n' +
+  '  vec3 bloom = texture2D(tBloom, lUv).rgb * uTightW + texture2D(tBloomWide, lUv).rgb * uWideW;\n' +
+  '  vec3 col = base + bloom;\n' +
+  '  col = mix(col / (1.0 + col * 0.20), acesLight(col * 1.08), 0.55);\n' +
+  '  col += vec3(1.0, 0.72, 0.42) * uFlash * 0.26;\n' +
+  '  float vig = smoothstep(0.94, 0.28, length(d * vec2(1.0, 0.92)) * 1.12);\n' +
+  '  col *= mix(0.40, 1.0, vig);\n' +
+  '  col = mix(col, col * vec3(1.0, 0.42, 0.38) + vec3(0.36, 0.02, 0.03) * (1.0 - vig), uHurt * 0.85);\n' +
+  '  col += (hash(vUv * 900.0 + uTime) - 0.5) * 0.020;\n' +
   '  col *= uFade;\n' +
   '  gl_FragColor = vec4(max(col, 0.0), 1.0); }',
-  { tScene: { value: null }, tBloom: { value: null }, uTime: { value: 0 }, uFlash: { value: 0 }, uHurt: { value: 0 }, uFade: { value: 1 } }
+  {
+    tScene: { value: null },
+    tBloom: { value: null },
+    tBloomWide: { value: null },
+    uTime: { value: 0 },
+    uFlash: { value: 0 },
+    uHurt: { value: 0 },
+    uShake: { value: 0 },
+    uFade: { value: 1 },
+    uTightW: { value: VFX_CFG.bloom.tightWeight },
+    uWideW: { value: VFX_CFG.bloom.wideWeight },
+    uBhUv: { value: new T.Vector2(0.5, 0.5) },
+    uBhRad: { value: 0.1 },
+    uAspect: { value: 1.0 },
+    uLensStrength: { value: VFX_CFG.lens.strength },
+    uMaxLensOffset: { value: VFX_CFG.lens.maxOffset },
+    uLensOuterMul: { value: VFX_CFG.lens.outerMul },
+    uCaBase: { value: VFX_CFG.ca.base },
+    uCaHurt: { value: VFX_CFG.ca.hurtBoost },
+    uCaFlash: { value: VFX_CFG.ca.flashBoost },
+    uCaShake: { value: VFX_CFG.ca.shakeBoost },
+  }
 );
 
 
@@ -511,46 +576,67 @@ let skyStarMat, skyMidMat, skyFlareMat;
 })();
 
 
-// estrelas miúdas em duas camadas de paralaxe
-const parallaxStars = [[0.72, 2200, 420, 1.3, 0x9fb4e8], [0.4, 900, 260, 1.8, 0xe6f4ff]].map(([f, n, R, size, color]) => {
+// Paralaxe profunda em 4 camadas (distante azul-profundo, estrelado médio, micro-partículas ciano e poeira próxima)
+const parallaxStars = [
+  [0.86, 1500, 520, 1.15, 0x6f8fd6, 0.52, 0.0],
+  [0.68, 1200, 410, 1.45, 0xa8c2f0, 0.66, 0.0],
+  [0.44, 700, 290, 1.85, 0x8ef2ff, 0.72, 0.14],
+  [0.22, 320, 185, 2.10, 0xd8f8ff, 0.42, 0.22],
+].map(([f, n, R, size, color, baseOpacity, nitroBoost]) => {
   const p = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, q = Math.sqrt(1 - u * u), r = R * (0.8 + Math.random() * 0.4);
     p.set([Math.cos(a) * q * r, u * r, Math.sin(a) * q * r], i * 3);
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3));
-  const pts = new T.Points(g, new T.PointsMaterial({ color, size, sizeAttenuation: false, transparent: true, opacity: 0.7, depthWrite: false }));
+  const mat = new T.PointsMaterial({ color, size, sizeAttenuation: false, transparent: true, opacity: baseOpacity, depthWrite: false });
+  const pts = new T.Points(g, mat);
   pts.frustumCulled = false; scene.add(pts);
-  return { pts, f };
+  return { pts, mat, f, baseOpacity, nitroBoost };
 });
 
 // Instâncias fixas reutilizadas entre frames para eliminar alocações no loop
 const _renderSize = new T.Vector2();
 const _diskNormal = new T.Vector3();
 const _ringQ = new T.Quaternion();
+const _bhProj = new T.Vector3();
+const _bhEdge = new T.Vector3();
+const _camRight = new T.Vector3();
+const _bhUv = new T.Vector2(0.5, 0.5);
 
 function render() {
   ctx.updateRipples();
   ctx.updateBombShell();
-  for (const l of parallaxStars) l.pts.position.copy(camera.position).multiplyScalar(l.f);
+  const nitroOn = ctx.state.nitroOn ? 1 : 0;
+  for (let i = 0; i < parallaxStars.length; i++) {
+    const l = parallaxStars[i];
+    l.pts.position.copy(camera.position).multiplyScalar(l.f);
+    if (l.nitroBoost > 0) {
+      l.mat.opacity = l.baseOpacity + nitroOn * l.nitroBoost;
+    }
+  }
   ctx.photonRing.quaternion.copy(ctx.bh.getWorldQuaternion(_ringQ).invert().multiply(camera.quaternion));
   camera.updateMatrixWorld();
   _diskNormal.set(0, 0, 1).applyQuaternion(ctx.disk.quaternion).transformDirection(camera.matrixWorldInverse);
   ctx.photonRing.material.uniforms.uN.value.copy(_diskNormal);
   const size = renderer.getDrawingBufferSize(_renderSize);
   if (skyStarMat) { const t = performance.now() * 0.001; skyStarMat.uniforms.uTime.value = t; skyMidMat.uniforms.uTime.value = t; skyFlareMat.uniforms.uTime.value = t; }
-  // pass 1: cena
+
+  // pass 1: cena principal
   renderer.setRenderTarget(rtScene);
   renderer.clear();
   renderer.render(scene, camera);
-  // pass 2: brilho
+
+  // pass 2: extração seletiva de brilho (neon ciano / carmesim)
   passBright.mat.uniforms.tDiffuse.value = rtScene.texture;
   renderer.setRenderTarget(rtBright);
   renderer.render(passBright.scene, fsCam);
-  // pass 3: blur ping-pong
+
+  // pass 3: blur dual-scale escalonado automaticamente por qScale
   const bw = size.x / 2, bh2 = size.y / 2;
+  const blurPasses = qScale >= VFX_CFG.bloom.qScalePasses2Min ? 2 : 1;
   let src = rtBright;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < blurPasses; i++) {
     passBlur.mat.uniforms.tDiffuse.value = src.texture;
     passBlur.mat.uniforms.uDir.value.set((1.0 + i) / bw, 0);
     renderer.setRenderTarget(rtBlurA);
@@ -561,13 +647,60 @@ function render() {
     renderer.render(passBlur.scene, fsCam);
     src = rtBlurB;
   }
-  // pass 4: composição
-  passComp.mat.uniforms.tScene.value = rtScene.texture;
-  passComp.mat.uniforms.tBloom.value = rtBlurB.texture;
-  passComp.mat.uniforms.uTime.value = ctx.state.time;
-  passComp.mat.uniforms.uFlash.value = ctx.state.flash;
-  passComp.mat.uniforms.uHurt.value = ctx.state.hurt;
-  passComp.mat.uniforms.uFade.value = 1 - ctx.state.fade;
+
+  let wideTex = rtBlurB.texture;
+  let wideW = VFX_CFG.bloom.wideWeight;
+  if (qScale >= VFX_CFG.bloom.qScaleWideMin) {
+    const ww = Math.max(2, size.x / 4), wh = Math.max(2, size.y / 4);
+    let wSrc = rtBlurB;
+    for (let i = 0; i < 2; i++) {
+      passBlur.mat.uniforms.tDiffuse.value = wSrc.texture;
+      passBlur.mat.uniforms.uDir.value.set((1.8 + i * 1.1) / ww, 0);
+      renderer.setRenderTarget(rtBlurWideA);
+      renderer.render(passBlur.scene, fsCam);
+      passBlur.mat.uniforms.tDiffuse.value = rtBlurWideA.texture;
+      passBlur.mat.uniforms.uDir.value.set(0, (1.8 + i * 1.1) / wh);
+      renderer.setRenderTarget(rtBlurWideB);
+      renderer.render(passBlur.scene, fsCam);
+      wSrc = rtBlurWideB;
+    }
+    wideTex = rtBlurWideB.texture;
+  } else {
+    wideW *= ctx.clamp((qScale - 0.55) / Math.max(0.01, VFX_CFG.bloom.qScaleWideMin - 0.55), 0.15, 1.0);
+  }
+
+  // Projeção do buraco negro em screen-space para a lente gravitacional (escalada por qScale)
+  const aspect = size.x / Math.max(1, size.y);
+  _bhProj.copy(ctx.bh.position).project(camera);
+  let lensStr = 0;
+  let bhRad = 0;
+  if (_bhProj.z >= -1.0 && _bhProj.z <= 1.0) {
+    _bhUv.set(_bhProj.x * 0.5 + 0.5, _bhProj.y * 0.5 + 0.5);
+    _camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+    _bhEdge.copy(ctx.bh.position).addScaledVector(_camRight, ctx.state.R).project(camera);
+    const dx = (_bhEdge.x - _bhProj.x) * 0.5 * aspect;
+    const dy = (_bhEdge.y - _bhProj.y) * 0.5;
+    bhRad = Math.hypot(dx, dy);
+    const qLens = ctx.clamp((qScale - VFX_CFG.lens.qScaleMin) / Math.max(0.01, 1.0 - VFX_CFG.lens.qScaleMin), 0, 1);
+    lensStr = VFX_CFG.lens.strength * qLens;
+  }
+
+  // pass 4: composição (lente + aberração cromática dinâmica + bloom dual-scale + ACES leve)
+  const u = passComp.mat.uniforms;
+  u.tScene.value = rtScene.texture;
+  u.tBloom.value = rtBlurB.texture;
+  u.tBloomWide.value = wideTex;
+  u.uTightW.value = VFX_CFG.bloom.tightWeight;
+  u.uWideW.value = wideW;
+  u.uBhUv.value.copy(_bhUv);
+  u.uBhRad.value = bhRad;
+  u.uAspect.value = aspect;
+  u.uLensStrength.value = lensStr;
+  u.uTime.value = ctx.state.time;
+  u.uFlash.value = ctx.state.flash;
+  u.uHurt.value = ctx.state.hurt;
+  u.uShake.value = ctx.state.shake;
+  u.uFade.value = 1 - ctx.state.fade;
   renderer.setRenderTarget(null);
   renderer.render(passComp.scene, fsCam);
 }
@@ -586,6 +719,8 @@ function resize() {
   rtBright.setSize(Math.max(2, dbs.x / 2), Math.max(2, dbs.y / 2));
   rtBlurA.setSize(Math.max(2, dbs.x / 2), Math.max(2, dbs.y / 2));
   rtBlurB.setSize(Math.max(2, dbs.x / 2), Math.max(2, dbs.y / 2));
+  rtBlurWideA.setSize(Math.max(2, dbs.x / 4), Math.max(2, dbs.y / 4));
+  rtBlurWideB.setSize(Math.max(2, dbs.x / 4), Math.max(2, dbs.y / 4));
   ctx.pMat.uniforms.uScale.value = dbs.y * 0.24;
   ctx.infallMat.uniforms.uScale.value = dbs.y * 0.24;
   ctx.computeView();

@@ -56,6 +56,7 @@ import {
   START_SHELL,
   TURN_STOP,
   TURN_STOP_POW,
+  VFX_CFG,
 } from './config.js';
 import { Sound } from './audio.js';
 import { createRenderer, webglAvailable, gpuFail } from './renderer.js';
@@ -103,9 +104,29 @@ const state = {
   score: 0, level: 0, hull: 100, combo: 0, comboT: 0,
   invuln: 0, shieldPulse: 0, god: false, noAst: false, showHits: false, hideShells: true, sensors: false,
   camMode: false, camPrev: null, camSaved: null, cam: { az: 0, el: 0.5, dist: 14 }, run: 0, time: 0, R: R_MIN, Rtarget: R_MIN, speedMul: 1, slow: 1,
-  flash: 0, hurt: 0, fade: 0, shake: 0, spawnT: 0, fireCD: 0, toasts: 0, spin: 0, camPsi: 0.69, bombCD: 0, missileCD: 0, nitro: 1, nitroOn: false, nitroArmed: false, nitroLock: false, nitroHeat: 0, nitroHeatHold: 0, heat: 0, heatHold: 0, overheat: false,
+  flash: 0, hurt: 0, fade: 0, shake: 0, hitstop: 0, spawnT: 0, fireCD: 0, toasts: 0, spin: 0, camPsi: 0.69, bombCD: 0, missileCD: 0, nitro: 1, nitroOn: false, nitroArmed: false, nitroLock: false, nitroHeat: 0, nitroHeatHold: 0, heat: 0, heatHold: 0, overheat: false,
   best: 0, victoryT: 0, victoryR0: 3, finalScale: false, introT: 0, introTh: 1.45,
 };
+// Estado e vetores fixos de camera shake direcional e hitstop (zero alocações no loop)
+const _shakeKick = new T.Vector3();
+const _shakeDir = new T.Vector3();
+const _shakeAxis = new T.Vector3();
+const _shakeQ = new T.Quaternion();
+function triggerHitstop(dur) {
+  if (dur > 0 && state.mode === 'playing') state.hitstop = Math.max(state.hitstop, dur);
+}
+function addShake(amount, fromPos) {
+  const a = Math.max(0, amount || 0);
+  state.shake = Math.min(1.5, Math.max(state.shake, a));
+  if (fromPos && fromPos.isVector3 && ctx.ship) {
+    _shakeDir.copy(ctx.ship.position).sub(fromPos);
+    const len = _shakeDir.length();
+    if (len > 1e-4) {
+      _shakeDir.multiplyScalar((VFX_CFG.shake.dirKick * Math.min(1.2, a)) / len);
+      _shakeKick.add(_shakeDir);
+    }
+  }
+}
 try { state.best = parseInt(localStorage.getItem('horizonte_best') || '0', 10) || 0; } catch (e) { state.best = 0; }
 const SHELL_R = 7.5;                                         // raio da casca (unidades de jogo, antes da escala de tela)
 // velocidade orbital real na casca em volta de um buraco negro de horizonte R (rad/s):
@@ -897,11 +918,11 @@ function resetGame() {
   if (!reuse) ctx.clearDust();
   ctx.clearBoss();
   ctx.bullets.forEach((b) => { b.alive = false; b.mesh.visible = false; });
-  ctx.plist.length = 0;
+  ctx.clearParticles();
   state.score = 0; state.level = 0; state.hull = 100; state.combo = 0; state.comboT = 0; state.kills = 0;
   state.R = R_FIXO; state.Rtarget = R_FIXO; state.speedMul = 1; state.slow = 1;
   state.victoryT = 0; state.finalScale = false;
-  ctx.bombFila = []; ctx.bombSom = -9; state.run = 0; state.invuln = 1.6; state.coast = false; state.shieldHit = false; state.shieldPulse = 0; ctx.clearPuffs(); state.flash = 0; state.hurt = 0; state.spawnT = 0; state.fireCD = 0; state.bombCD = 0; state.missileCD = 0;
+  ctx.bombFila = []; ctx.bombSom = -9; state.run = 0; state.invuln = 1.6; state.coast = false; state.shieldHit = false; state.shieldPulse = 0; ctx.clearPuffs(); state.flash = 0; state.hurt = 0; state.shake = 0; state.hitstop = 0; _shakeKick.set(0, 0, 0); state.spawnT = 0; state.fireCD = 0; state.bombCD = 0; state.missileCD = 0;
   state.nitro = 1; state.nitroOn = false; state.nitroArmed = false; state.nitroLock = false;
   state.nitroHeat = 0; state.nitroHeatHold = 0;
   state.heat = 0; state.heatHold = 0; state.overheat = false; ctx.input.burst = false; ctx.input.lever = 0; { const kn = document.getElementById('leverKnob'); if (kn) kn.style.top = '90%'; }
@@ -1568,11 +1589,23 @@ function update(dt) {
     ctx.shipPxEl.style.display = 'none';
   }
   ctx.bossShip.scale.setScalar(shipS * objSizeF(ctx.bossShip.position));
-  state.shake = Math.max(0, state.shake - dt * 2.4);
-  const sh = state.shake * state.shake * 0.5;
+  state.shake = Math.max(0, state.shake - dt * VFX_CFG.shake.decay);
+  const sh = state.shake * state.shake * VFX_CFG.shake.posAmp;
+  const kickDecay = Math.exp(-9.5 * dt);
+  _shakeKick.multiplyScalar(kickDecay);
   sceneCam();
-  ctx.camera.position.set(camPos.x + rnd(-sh, sh), camPos.y + rnd(-sh, sh), camPos.z + rnd(-sh, sh));
+  const st = state.time;
+  const sx = (Math.sin(st * 47.0) * 0.65 + Math.sin(st * 83.0 + 1.3) * 0.35) * sh + _shakeKick.x;
+  const sy = (Math.cos(st * 53.0 + 0.7) * 0.65 + Math.sin(st * 79.0 + 2.1) * 0.35) * sh + _shakeKick.y;
+  const sz = (Math.sin(st * 61.0 + 1.9) * 0.55 + Math.cos(st * 97.0 + 0.4) * 0.45) * sh + _shakeKick.z;
+  ctx.camera.position.set(camPos.x + sx, camPos.y + sy, camPos.z + sz);
   ctx.shipLight.position.copy(camPos).addScaledVector(ss.dir, Rs * 0.35);
+  if (state.shake > 0.005) {
+    const rollAng = Math.sin(st * 41.0 + 0.5) * state.shake * state.shake * VFX_CFG.shake.rollAmp;
+    _shakeAxis.copy(camTarget).sub(camPos).normalize();
+    _shakeQ.setFromAxisAngle(_shakeAxis, rollAng);
+    _cUp.applyQuaternion(_shakeQ);
+  }
   ctx.camera.up.copy(_cUp);
   ctx.camera.lookAt(camTarget);
   ctx.look.sx = damp(ctx.look.sx, ctx.look.x, 8, dt); ctx.look.sy = damp(ctx.look.sy, ctx.look.y, 8, dt);
@@ -1757,6 +1790,7 @@ function update(dt) {
     _v3b,
     accelExp,
     addScore,
+    addShake,
     astRadius,
     astRate,
     bossState,
@@ -1788,6 +1822,7 @@ function update(dt) {
     toggleCamMode,
     toggleMute,
     togglePause,
+    triggerHitstop,
     ui,
     view,
     wscale,
@@ -1970,7 +2005,14 @@ function loop() {
       ctx.resize();
     }
   }
-  if (state.mode !== 'paused') update(dt);
+  if (state.mode !== 'paused') {
+    let simDt = dt;
+    if (state.hitstop > 0) {
+      state.hitstop = Math.max(0, state.hitstop - dt);
+      simDt = dt * VFX_CFG.hitstop.slowScale;
+    }
+    update(simDt);
+  }
   if (state.camMode) applyCamMode();
   ctx.render();
 }
@@ -2005,11 +2047,14 @@ requestAnimationFrame(() => requestAnimationFrame(() => curtainTo(0, 900)));
 window.__HORIZONTE__ = {
   ripple: ctx.ripple, gameOver,
   state, shipState, asteroids: ctx.asteroids, input: ctx.input, bullets: ctx.bullets, ship: ctx.ship, camera: ctx.camera, startGame, setMode,
-  spawnAsteroid: ctx.spawnAsteroid, addScore, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
+  spawnAsteroid: ctx.spawnAsteroid, addScore, addShake, triggerHitstop, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
+  emitParticle: ctx.emitParticle, spawnGrains: ctx.spawnGrains,
+  get qScale() { return ctx.qScale; }, set qScale(v) { ctx.qScale = v; ctx.resize(); },
   get shipPos() { return ctx.ship.position.clone(); },
   get bulletCount() { return ctx.bullets.filter((b) => b.alive).length; },
   findTarget, unbind: ctx.unbind, grains: ctx.grains, toggleOrbit, toggleLock, lockCandidate,
-  get particleCount() { return ctx.plist.length; },
+  get particleCount() { return ctx.getParticleCount(); },
+  get grainCount() { return ctx.getGrainCount(); },
   killAll() { for (let i = ctx.asteroids.length - 1; i >= 0; i--) { state.kills++; addScore(25); ctx.removeAsteroid(i, true); } },
   dust: ctx.dust, decor: ctx.decor, hitAsteroid: ctx.hitAsteroid, splitAsteroid: ctx.splitAsteroid, collideAsteroids: ctx.collideAsteroids, AST_TIERS, spawnDust: ctx.spawnDust, dustBurst: ctx.dustBurst,
   spawnRadialAsteroid: ctx.spawnRadialAsteroid, consumeAsteroid: ctx.consumeAsteroid, astRadius, dustRadius, dustContactR, limitSizeF, horizonFrac, LIMIT_OUT, collideDust: ctx.collideDust, toggleShells: ctx.toggleShells, astShellWires: ctx.astShellWires, holeShellWire: ctx.holeShellWire, setCamMode, toggleCamMode, SHELL_DEV: ctx.SHELL_DEV, applyShellDevHighlight: ctx.applyShellDevHighlight,

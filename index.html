@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<!-- Órbita Neon © 2026 Lucas Capatto. Todos os direitos reservados. (Bibliotecas de terceiros mantêm suas próprias licenças.) -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#050B1A">
+<title>Órbita Neon</title>
+<meta name="author" content="Lucas Capatto">
+<meta name="copyright" content="© 2026 Lucas Capatto. Todos os direitos reservados.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./styles/main.css">
+</head>
+<body>
+<div id="safe"></div>
+<div id="frame">
+<canvas id="game"></canvas>
+<div id="perfMeter" aria-live="off">-- FPS · --.- ms</div>
+<div id="shipPx"></div>
+
+<!-- aviso quando a GPU não está disponível -->
+<div id="gpuMsg" role="alert" aria-live="assertive">
+  <div class="box">
+    <div class="badge">MOTOR 3D INDISPONÍVEL</div>
+    <h2 id="gpuTitle">SEM SINAL DA GPU</h2>
+    <p id="gpuText">Este navegador não conseguiu abrir o motor 3D (WebGL) — é ele que desenha o buraco negro, a nave e os asteroides. A missão não pode começar aqui.</p>
+    <p id="gpuHint">Ligue a aceleração de hardware nas configurações do navegador, ou abra o arquivo no Chrome, Edge, Firefox ou Safari atualizado, e recarregue esta página.</p>
+    <button class="btn" id="gpuBtn" type="button">Recarregar</button>
+    <small>O jogo puxa a GPU: em aparelhos antigos, feche outras abas antes de tentar de novo.</small>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="layer off">
+  <div class="hud-head">
+    <div class="hud-top">
+      <div class="stat"><span>PONTOS</span><b id="scoreVal">000000</b></div>
+      <div class="stat right"><span>TEMPO</span><b id="timeVal">00:00</b></div>
+    </div>
+    <div id="bossHud" class="hidden">
+      <div class="cap"><span id="bossLabel">NAVE INIMIGA — CHEFE</span><b id="bossVal">100%</b></div>
+      <div class="bar"><i id="bossBar" style="width:100%"></i></div>
+    </div>
+  </div>
+  <!-- fora do painel de baixo (que só aparece com o INFO ligado): esta barra precisa ser vista sempre -->
+  <div class="hull heat" id="limBox" style="display:none; position:absolute; left:50%; top:150px; width:220px; transform:translateX(-50%);">
+    <div class="cap"><span>LIMITE DE NÍVEL</span><span id="limVal" class="velval">0%</span></div>
+    <div class="bar"><i id="limBar" style="width:0%"></i></div>
+  </div>
+  <div id="combo"></div>
+  <div id="toast"></div>
+  <div class="hud-bottom">
+    <div class="bars">
+      <div id="devInfo">FPS 60 · AST 0</div>
+      <div class="hull" id="hullBox">
+        <div class="cap"><span>CASCO</span><span id="hullVal">100%</span></div>
+        <div class="bar"><i id="hullBar"></i></div>
+      </div>
+      <div class="hull speed" id="speedBox">
+        <div class="cap"><span>VELOCIDADE</span><span id="velVal" class="velval">14% da luz · 42 mil km/s</span></div>
+        <div class="bar"><i id="velBar" style="width:36%"></i></div>
+      </div>
+      <div class="hull nitro" id="nitroBox">
+        <div class="cap"><span>NITRO</span><span id="nitroVal" class="velval">100%</span></div>
+        <div class="bar"><i id="nitroBar" style="width:100%"></i></div>
+      </div>
+      <div class="hull heat" id="heatBox">
+        <div class="cap"><span>AQUECIMENTO</span><span id="heatVal" class="velval">0%</span></div>
+        <div class="bar"><i id="heatBar" style="width:0%"></i></div>
+      </div>
+      <div class="hull bomb" id="bombBox">
+        <div class="cap"><span>BOMBA</span><span id="bombVal" class="velval">PRONTA</span></div>
+        <div class="bar"><i id="bombBar" style="width:100%"></i></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- touch controls -->
+<div id="touch">
+  <div id="stick" class="stick"><div class="knob" id="stickKnob"></div></div>
+  <svg id="gShield" class="gauge" viewBox="0 0 18 220"><path class="trk" d="M9 213 V7"/><path class="val" d="M9 213 V7" pathLength="100" stroke-dasharray="0 100"/></svg>
+  <svg id="gSpeed" class="gauge" viewBox="0 0 18 220"><path class="trk" d="M9 213 V7"/><path class="val" d="M9 213 V7" pathLength="100" stroke-dasharray="0 100"/></svg>
+  <div id="stickR" class="stick"><div class="knob" id="stickRKnob"></div></div>
+  <button id="padBtn" type="button" title="Mostrar ou ocultar os botões de toque">BOTÕES</button>
+  <button id="invBtn" type="button" title="Inverter cima e baixo" aria-pressed="false">⇅ INVERTER</button>
+  <button id="nitroBtn">NITRO</button>
+  <button id="btn3Btn" type="button" aria-label="Botão 3 (sem função)">3</button>
+  <button id="btn4Btn" type="button" aria-label="Perseguição">SEGUIR</button>
+  <button id="missileBtn">MÍSSIL</button>
+  <button id="bombBtn">BOMBA</button>
+  <button id="fireBtn">ATIRAR</button>
+</div>
+<div id="utils">
+  <button id="pauseBtn" title="Pausar" aria-label="Pausar">II</button>
+  <button id="sensorBtn" class="off" title="Mostrar ou ocultar sensores" aria-label="Sensores">◎</button>
+  <button id="muteBtn" class="aux" title="Som">♪</button>
+  <button id="helpBtn" class="aux" title="Ajuda">?</button>
+  <button id="cfgBtn" type="button" title="Configurações" aria-label="Configurações" aria-expanded="false"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M10.3 2.5h3.4l.5 2.7 1.7.7 2.3-1.6 2.4 2.4-1.6 2.3.7 1.7 2.8.5v3.4l-2.8.5-.7 1.7 1.6 2.3-2.4 2.4-2.3-1.6-1.7.7-.5 2.9h-3.4l-.5-2.9-1.7-.7-2.3 1.6-2.4-2.4 1.6-2.3-.7-1.7-2.8-.5v-3.4l2.8-.5.7-1.7-1.6-2.3 2.4-2.4 2.3 1.6 1.7-.7z"/></svg></button>
+  <button id="devBtn" class="aux" title="Informações e barras" aria-label="Informações">INFO</button>
+</div>
+<div id="enemyArrow"><i></i></div>
+<div id="holeArrow"><i></i></div>
+<div id="devPanel">
+  <button id="devLevel" type="button">NÍVEL +1</button>
+  <button id="devTime" type="button">TEMPO +5 MIN</button>
+  <button id="devSummon" type="button">INVOCAR INIMIGO</button>
+  <button id="devGod" type="button">IMUNIDADE: DESLIGADA</button>
+  <button id="devNoAst" type="button">SEM ASTEROIDES: DESLIGADO</button>
+  <button id="devHits" type="button">ÁREAS DE CONTATO: DESLIGADO</button>
+  <button id="devShells" type="button">CASCAS: VISÍVEIS</button>
+  <button id="devCam" type="button">MODO CÂMERA: DESLIGADO</button>
+</div>
+<div id="cfgPanel" role="dialog" aria-label="Configurações">
+  <h2>CONFIGURAÇÕES</h2>
+  <div id="pauseOpts"></div>
+</div>
+<div id="helpPanel">
+  <div class="kb-only">
+    <kbd>A</kbd> <kbd>D</kbd> virar &nbsp;·&nbsp; <kbd>W</kbd> <kbd>S</kbd> acelerar / frear<br>
+    <kbd>ESPAÇO</kbd> atirar &nbsp;·&nbsp; <kbd>Q</kbd> míssil &nbsp;·&nbsp; <kbd>B</kbd> bomba<br>
+    <kbd>SHIFT</kbd> nitro (liga/desliga) &nbsp;·&nbsp; <kbd>P</kbd> pausar &nbsp;·&nbsp; <kbd>M</kbd> som &nbsp;·&nbsp; <kbd>I</kbd> info<br>
+    Teste: <kbd>G</kbd> imunidade (as duas naves) &nbsp;·&nbsp; <kbd>K</kbd> limpa os asteroides e para de gerar<br>
+    Segurar o tiro esquenta o canhão: em 100% ele superaquece e só volta depois de esfriar.
+  </div>
+  <div class="touch-only">
+    <b>ANALÓGICO</b> virar e acelerar<br>
+    <b>ATIRAR</b> atira reto para a frente<br>
+    <b>MÍSSIL</b> persegue o alvo marcado<br>
+    <b>BOMBA</b> limpa os asteroides em volta<br>
+    <b>NITRO</b> um toque liga, outro desliga: aquece conforme usa e superaquece no 0%<br>
+    <b>PAUSA</b> abre os botões de som, ajuda, configurações e INFO<br>
+    <b>CONFIGURAÇÕES</b> (engrenagem): inclinar, inverter, botões e sensores<br>
+    <b>INFO</b> liga/desliga (começa desligado) os números de diagnóstico e os botões de teste<br>
+    Segurar o tiro esquenta o canhão: em 100% superaquece e só volta depois de esfriar.
+  </div>
+</div>
+
+<!-- start overlay -->
+<div id="menu" class="overlay">
+  <div class="sheet">
+    <div class="badge">MISSÃO ORBITAL</div>
+    <h1 class="title">ÓRBITA NEON</h1>
+    <p class="sub">ÓRBITA DO BURACO NEGRO</p>
+    <div class="menu-actions">
+      <button class="btn" id="startBtn">Iniciar missão</button>
+      <button class="btn ghost" id="infoBtn">Como jogar</button>
+    </div>
+    <div class="best">RECORDE&nbsp;&nbsp;<b id="bestMenu">000000</b></div>
+    <p style="margin:14px 0 0;font-size:11px;opacity:.65">© 2026 Lucas Capatto. Todos os direitos reservados.</p>
+  </div>
+</div>
+
+<!-- info overlay -->
+<div id="info" class="overlay hidden">
+  <div class="sheet info-sheet">
+    <div class="badge">MANUAL DE VOO</div>
+    <h1 class="title">COMO JOGAR</h1>
+    <div class="info-scroll">
+      <div class="info-sec">
+        <h3>A casca</h3>
+        <p>Sua nave voa sobre uma <b>casca esférica</b> em volta do buraco negro, com a câmera logo atrás dela: <b>A/D</b> viram e <b>W/S</b> aceleram ou freiam (sem ré: soltar mantém a velocidade, e quanto mais rápido você vai, <b>mais a câmera sobe</b> por cima da nave, com o buraco negro sempre no mesmo lugar da tela) — dá para contornar o buraco negro inteiro, em qualquer direção. Ao soltar os comandos a nave não volta sozinha: nivelada, continua na altura em que está; inclinada, segue subindo ou descendo. A exceção é o <b>limite de nível</b>: abaixo do nível 5 ou acima do nível 30 a barra de LIMITE esquenta e, em 100%, o <b>piloto automático</b> traz a nave de volta e se desliga. O <b>giro depende da velocidade</b>: com a nave <b>parada</b> ela gira sobre ela mesma bem mais rápido (é só apontar e acelerar); conforme acelera o giro fica mais pesado, e na <b>velocidade máxima</b> fica o giro normal de sempre. Quando o buraco negro ainda é <b>pequeno</b>, a câmera fica <b>mais longe</b> — o bastante para o <b>horizonte</b> e a <b>casca</b> aparecerem juntos no quadro, parado ou na velocidade máxima; com o horizonte no tamanho máximo a câmera volta à distância de antes.</p>
+      </div>
+      <div class="info-sec">
+        <h3>Asteroides e armas</h3>
+        <p>Os asteroides <b>também giram em volta do buraco negro</b> — na toada da sua nave: mais devagar que você no começo, na mesma toada nos níveis altos — e vêm até você em vez de ficarem parados; nascem espalhados, boa parte já à frente da sua rota. Eles vêm em <b>três tamanhos</b> e <b>se partem</b>: o <b>grande</b> (500 pontos) se abre em <b>dois médios</b>, cada <b>médio</b> (300) se abre em <b>dois pequenos</b>, e o <b>pequeno</b> (200) é o último pedaço. Tudo o que você pode atingir fica <b>na mesma casca</b> (raio 7,5), então a <b>bomba</b> alcança uns <b>66°</b> em volta da nave e pega quem passa acima e abaixo. Eles também <b>batem uns nos outros</b> — se empurram, quicam, soltam faísca e, em batidas mais fortes, <b>perdem casco e podem se partir</b> (sem dar pontos) — e junto deles flutua a <b>poeira</b>: pedrinhas que quicam nos asteroides e umas nas outras (se empurram e mudam de direção), atravessam a nave <b>sem tirar casco</b> e não valem pontos. Quando um asteroide é destruído, ele também <b>solta poeira</b>: o <b>pequeno</b> deixa algumas pedrinhas, o <b>médio</b> mais e o <b>grande</b> é o que mais deixa. A <b>nave inimiga</b> também sofre dano ao colidir com asteroides.</p>
+        <p>Os asteroides surgem do outro lado, <b>atrás do buraco negro</b> — durante a partida todo asteroide que nasce vem de lá, escondido atrás dele, para não aparecer de repente na sua frente — e giram nessa mesma casca; só no <b>começo da partida</b> eles já nascem espalhados pela casca, de todos os tamanhos, junto com a poeira. Os seus tiros seguem <b>retos para a frente pela casca</b> (a nave não vira o nariz para mirar) e o <b>míssil</b> (<b>Q</b> ou o botão MÍSSIL) persegue o asteroide marcado pela mira — e <b>B</b> (ou o botão BOMBA) estoura de uma vez os asteroides perto da nave.</p>
+      </div>
+      <div class="info-sec">
+        <h3>Partida, tempo e dificuldade</h3>
+        <p>A missão dura no máximo <b>60 minutos</b>: o relógio no alto da tela conta o tempo de jogo e para em <b>60:00</b>. A dificuldade sobe pelo que vier primeiro — a <b>pontuação</b> ou o <b>tempo</b> — em cinco estágios, indicados no alto da tela. A cada estágio muda: a quantidade de asteroides na casca (<b>18 até 58</b>), a velocidade deles (<b>de ~0,6× a velocidade máxima da sua nave no nível 1 até ~1× no nível 4–5</b>), mais asteroides nascendo (<b>+3</b>),  e o casco é reparado em <b>22</b>.</p>
+        <p>Ao entrar no <b>nível 5</b>, surge a <b>nave inimiga vermelha</b> (o chefe) na mesma casca, vinda de <b>trás do buraco negro</b> (escondida atrás dele). Ela tem <b>inteligência própria</b> e segue as <b>mesmas regras da sua nave</b>: o nariz é a direção do voo e o tiro sai para onde ela aponta — e ela aponta com <b>mira de avanço</b>: para onde você vai estar quando o tiro chegar (o tiro voa a 2,2× a velocidade máxima da nave) — então só acerta quando a sua rota está previsível. As duas naves são <b>iguais</b> — a sua e a inimiga: mesma velocidade máxima, mesma curva, mesmo nitro e o mesmo canhão, com os dois tiros viajando à mesma velocidade (2,2× a velocidade máxima da nave — ver A escala). Só no <b>trânsito</b> — em <b>CAÇA</b>, a mais de ~57° de distância (quando nasce do outro lado ou quando você foge) — ela atravessa a casca 1,5× mais rápido para encurtar o caminho e logo entrar na luta. Ela só atira a partir de ~29° (0,50 rad) de distância, só com o nariz apontado na mira e em rajadas curtas: para escapar, <b>mude o rumo</b> (vire e acelere) que a mira dela passa por você. O rótulo da barra de vida dela mostra o que ela está fazendo agora: <b>CAÇA</b> (aproxima cortando o caminho), <b>ÓRBITA</b> (dá voltas em volta de você mantendo distância — uns 90° a 110° — de lado), <b>ATAQUE</b> (vira o nariz para você e atira em rajadas curtas enquanto a linha confere), <b>INVESTIDA</b> (liga o nitro, passa por cima de você em alta velocidade, atira de perto e rompe o contato — encostar nela tira casco), <b>ESQUIVA</b> (sai de lado quando você a põe na mira ou quando leva um tiro) e <b>FUGA</b> (com o casco abaixo de 30%, recua e repara até 45% antes de voltar ao combate). O casco avariado a deixa mais lenta, o canhão dela esquenta e superaquece como o seu, e ela desvia dos asteroides (que também a machucam). De vez em quando dispara um <b>tiro teleguiado laranja</b>, lento, com combustível curto e munição limitada, que você pode <b>abater com os seus tiros</b>. A barra de vida dela aparece no topo da tela e o seu <b>míssil</b> passa a travar nela como alvo. <b>Para vencer a missão é preciso destruir a nave inimiga antes dos 60:00</b> (chegar a 100% de aproximação trava a pontuação em <b>999999</b>, mas a vitória só vem quando o chefe cai). Quando ela cai, a sua nave <b>mergulha em espiral até o centro do buraco negro</b> e encolhe até virar um ponto — só então aparece o quadro de VITÓRIA.</p>
+      </div>
+      <div class="info-sec">
+        <h3>A escala</h3>
+        <p>O horizonte tem <b>sempre o mesmo tamanho</b>, em qualquer pontuação — a casca fica sempre a <b>7,5</b> do centro. A régua é uma <b>miniatura em escala do Sagitário A*</b>: 1 unidade = <b>36 mil km</b> (o Sgr A* de verdade é 118× maior — lá 1 unidade seria 4,233 milhões de km; as proporções são as mesmas). Assim o horizonte vai de <b>10,8 mil a 187 mil km</b> de raio (como se o buraco negro tivesse de 3,7 mil a 63 mil vezes a massa do Sol); a casca fica a <b>270 mil km</b> do centro, então a volta tem <b>1,7 milhão de km</b>: a luz leva <b>5,7 segundos</b> para dar uma volta.</p>
+        <p>A velocidade é a de uma <b>órbita circular de verdade</b> naquele raio: v = √(GM/r) = c·√(R ÷ 15) — <b>14% da luz</b> (42 mil km/s) com o horizonte em 0,3, <b>45%</b> (134 mil km/s) em 3 e <b>59%</b> (176 mil km/s) no máximo (5,2). A 100% a nave voa nessa velocidade: a volta na casca leva <b>40 s</b> com o horizonte pequeno e <b>9,6 s</b> no máximo; o cruzeiro é 35,5% dela e o nitro chega a 1,6× o máximo. É esse número que aparece ao lado da barra de VELOCIDADE. A câmera acompanha o buraco negro — mais longe quando ele é pequeno, para o horizonte e a casca caberem juntos no quadro — e a nave continua do mesmo tamanho na tela; o rastro do motor acompanha a velocidade — parado, não sai rastro.</p>
+        <p>O tamanho de verdade, com uma nave de <b>300 m</b>: ela caberia <b>720 mil vezes</b> no diâmetro do horizonte em 3 e <b>5,6 milhões de vezes</b> na volta da casca. No jogo ela é desenhada muito maior (para caber na tela) — e agora encolhe junto com o buraco negro: a nave, os asteroides e os tiros têm sempre a mesma proporção do tamanho máximo (com o horizonte em 5,2, a nave ocupa 1/58 da volta). Em tamanho real ela teria 0,0001° (1/700 de um pixel na tela). O exagero é só o tamanho aparente da nave: <b>distância, tempo e velocidade são os de verdade</b>.</p>
+      </div>
+      <div class="info-sec">
+        <h3>Nitro e canhão</h3>
+        <p>O número ao lado da barra de <b>VELOCIDADE</b> está na régua do jogo: <b>% da velocidade da luz</b> e os <b>km/s</b>, pela velocidade orbital do horizonte daquele momento — <b>14%</b> (42 mil km/s) em 0 pontos, <b>45%</b> (134 mil) com o horizonte em 3 e <b>59%</b> (176 mil km/s) no máximo; o cruzeiro é 35,5% disso e o nitro passa até 1,6× o máximo. A aceleração é <b>exponencial em duas etapas</b>: da parada até a velocidade máxima (a orbital do horizonte daquele momento) e da máxima até a do nitro — nos dois trechos o ganho cresce com a velocidade, então a nave sobe devagar e <b>estoura no fim</b>. O <b>nitro</b> (<b>SHIFT</b> ou o botão NITRO) liga e desliga com um toque: dá um impulso que passa do máximo até encher a barra de VELOCIDADE. Quando o nitro termina, a nave <b>mantém a velocidade que alcançou</b> — ela não volta sozinha para a máxima: só o <b>freio</b> (S) reduz, e para passar da máxima de novo é preciso usar o nitro outra vez. Ele <b>esquenta conforme o uso</b> (a barra fica alaranjada quando está quente e vermelha quando superaquece) e pode ser gasto <b>até o 0%</b>: o <b>superaquecimento é sempre quando a carga zera</b> — a barra fica vermelha, ele trava e só volta a ligar depois de esfriar (não precisa esperar encher). Segurar o tiro aquece o canhão da mesma forma: em 100% ele <b>superaquece</b> e só volta a atirar depois de esfriar. Durante o jogo, o botão <b>?</b> mostra/esconde este manual.</p>
+      </div>
+      <div class="info-sec">
+        <h3>Botões de teste (INFO)</h3>
+        <p>O botão <b>INFO</b> liga e desliga (começa <b>desligado</b>) a linha de diagnóstico e o painel de teste no canto superior direito: <b>NÍVEL +1</b> (sobe um estágio de dificuldade por clique; no 5 chama a nave inimiga), <b>TEMPO +5 MIN</b>, <b>INVOCAR INIMIGO</b> (traz a <b>nave inimiga</b> agora, sem esperar o nível 5 — sempre uma nova, de casco cheio, vinda de trás do buraco negro), <b>IMUNIDADE</b> (liga/desliga: as <b>duas naves</b> — a sua e a inimiga — ficam sem tomar dano de tiro, asteroide ou encostão), <b>SEM ASTEROIDES</b> (destrói todos os que estão na casca e impede que novos sejam gerados; desligar volta a gerar), <b>ÁREAS DE CONTATO</b> (mostra as cascas de colisão de cada objeto) e <b>CASCAS</b> (mostra/oculta todas as cascas: a da nave, as camadas dos asteroides, a borda do buraco negro e a casca-limite externa) e <b>MODO CÂMERA</b> (pausa o jogo e libera uma câmera livre: arraste para girar em volta do buraco negro e use a roda para aproximar/afastar; sair volta ao jogo). No celular o painel só aparece com o jogo pausado. No teclado: <b>G</b> imunidade, <b>K</b> asteroides.</p>
+      </div>
+      <div class="keys kb-keys">
+        <span><kbd>A</kbd><kbd>D</kbd> virar</span>
+        <span><kbd>W</kbd><kbd>S</kbd> acelerar / frear</span>
+        <span><kbd>ESPAÇO</kbd> ou clique atirar</span>
+        <span><kbd>Q</kbd> míssil teleguiado</span>
+        <span><kbd>B</kbd> bomba</span>
+        <span><kbd>SHIFT</kbd> nitro</span>
+        <span><kbd>P</kbd> pausar</span>
+        <span><kbd>G</kbd> imunidade</span>
+        <span><kbd>K</kbd> limpar asteroides</span>
+        <span><kbd>C</kbd> modo câmera</span>
+      </div>
+      <div class="keys touch-keys">
+        <span><b>ANALÓGICO</b> virar e acelerar</span>
+        <span><b>ATIRAR</b> atira reto para a frente</span>
+        <span><b>MÍSSIL</b> persegue o alvo marcado</span>
+        <span><b>BOMBA</b> limpa os asteroides em volta</span>
+        <span><b>NITRO</b> um toque liga, outro desliga</span>
+      </div>
+    </div>
+    <button class="btn" id="infoBack">Voltar</button>
+  </div>
+</div>
+
+<!-- pause overlay -->
+<div id="pause" class="overlay hidden">
+  <div class="sheet">
+    <div class="badge">EM ESPERA</div>
+    <h1 class="title" style="font-size:clamp(38px,31.2px,60px)">PAUSA</h1>
+    <p class="pitch" style="margin-bottom:22px">O buraco negro espera. Aperte <kbd>P</kbd> ou toque abaixo para voltar à casca.</p>
+    <button class="btn" id="resumeBtn">Continuar</button>
+  </div>
+</div>
+
+<!-- game over overlay -->
+<div id="over" class="overlay hidden">
+  <div class="sheet">
+    <div class="badge" id="overBadge">SINAL PERDIDO</div>
+    <h1 class="title" id="overTitle">NAVE DESTRUÍDA</h1>
+    <p class="pitch" id="overText" style="margin-bottom:0"></p>
+    <div class="stats">
+      <div><span>PONTOS</span><b id="finalScore">0</b></div>
+      <div><span>APROXIMAÇÃO</span><b id="finalMass">0%</b></div>
+      <div><span>RECORDE</span><b id="finalBest">0</b></div>
+    </div>
+    <button class="btn" id="againBtn">Jogar de novo</button>
+  </div>
+</div>
+
+<div id="curtain"></div>
+
+</div>
+
+<script src="./vendor/three.min.js"></script>
+<script type="module" src="./src/engine.js"></script>
+</body>
+</html>

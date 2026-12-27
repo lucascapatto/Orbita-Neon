@@ -1,0 +1,2548 @@
+// Órbita Neon — Entidades 3D, buraco negro, naves, partículas, asteroides, armas e IA do chefe
+// Fase 1: lógica de física, colisão e IA preservada integralmente.
+
+import {
+  AST_BOUNCE,
+  AST_MAX,
+  AST_SHELLS,
+  AST_TIERS,
+  BOLT_RATIO,
+  BOMB_CD,
+  BOMB_FX_T,
+  BOMB_ONDA,
+  BOMB_POR_QUADRO,
+  BOSS_BULLET_DMG,
+  BOSS_BULLET_MAX,
+  BOSS_BURST_GAP,
+  BOSS_BURST_MAX,
+  BOSS_BURST_MIN,
+  BOSS_DASH_CD_MAX,
+  BOSS_DASH_CD_MIN,
+  BOSS_GUN_COOL,
+  BOSS_GUN_HEAT,
+  BOSS_GUN_LOCK_COOL,
+  BOSS_GUN_RESUME,
+  BOSS_HP_MAX,
+  BOSS_HULL_DESGASTE,
+  BOSS_MIN_FIRE_RANGE,
+  BOSS_NITRO_COOL,
+  BOSS_NITRO_HEAT,
+  BOSS_NITRO_LOCK_COOL,
+  BOSS_NITRO_MUL,
+  BOSS_NITRO_RECHARGE,
+  BOSS_NITRO_RESUME,
+  BOSS_NITRO_TIME,
+  BOSS_REPAIR_CD,
+  BOSS_REPAIR_RATE,
+  BOSS_REPAIR_TO,
+  BOSS_RETREAT_HULL,
+  BOSS_SEEKER_CD,
+  BOSS_SEEKER_DMG,
+  BOSS_SEEKER_RATIO,
+  BOSS_SEEKER_REACH,
+  BOSS_SEEKER_TURN_RATIO,
+  BOSS_SPAWN_INVULN,
+  BOSS_SPEED,
+  BOSS_TRANSIT_MUL,
+  BOSS_TRANSIT_R,
+  BOSS_TURN,
+  BULLET_HIT,
+  BULLET_MAX,
+  BULLET_REACH,
+  DUST_MAX,
+  GRAIN_MAX,
+  INFALL_N,
+  LEVEL_SHELLS,
+  LIMIT_OUT,
+  MISSILE_CD,
+  MISSILE_MAX,
+  MISSILE_MODEL_LEN,
+  MISSILE_RATIO,
+  MISSILE_REAL_M,
+  MISSILE_TURN,
+  PUFF_MAX,
+  P_MAX,
+  RIP_N,
+  SHIP_MODEL_LEN,
+  SHIP_SCALE,
+  SHIP_TAIL,
+  SHIP_TAIL_X,
+  START_SHELL,
+  TAU,
+} from './config.js';
+import { Sound } from './audio.js';
+
+const T = window.THREE;
+
+export function createEntities(ctx) {
+/* ======================================================================
+   BURACO NEGRO
+   ====================================================================== */
+const bh = new T.Group();
+ctx.scene.add(bh);
+
+// horizonte de eventos
+const horizonMat = new T.MeshBasicMaterial({ color: 0x000000 });
+const horizon = new T.Mesh(new T.SphereGeometry(1, 48, 32), horizonMat);
+bh.add(horizon);
+
+// aro de fóton (fresnel)
+const rimMat = new T.ShaderMaterial({
+  uniforms: { uColor: { value: new T.Color(0x5ff4ff) }, uPower: { value: 3.2 }, uInt: { value: 0.4 } },
+  vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'uniform vec3 uColor; uniform float uPower; uniform float uInt; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), uPower); gl_FragColor = vec4(uColor * f * uInt, f); }',
+  transparent: true, blending: T.AdditiveBlending, depthWrite: false,
+});
+const rim = new T.Mesh(new T.SphereGeometry(1.045, 48, 32), rimMat);
+bh.add(rim);
+
+// disco de acreção
+const diskMat = new T.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uHeat: { value: 1 }, uR: { value: 3 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform float uTime; uniform float uHeat; varying vec2 vUv;
+    float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+      float a = hash(i), b = hash(i+vec2(1.0,0.0)), c = hash(i+vec2(0.0,1.0)), d = hash(i+vec2(1.0,1.0));
+      return mix(mix(a,b,f.x), mix(c,d,f.x), f.y); }
+    float fbm(vec2 p){ float v = 0.0, a = 0.55; for(int i=0;i<5;i++){ v += a*noise(p); p = mat2(1.6,1.2,-1.2,1.6)*p; a *= 0.5; } return v; }
+    void main(){
+      vec2 p = vUv*2.0 - 1.0; float r = length(p);
+      if(r < 0.30 || r > 1.0) discard;
+      float rr = (r - 0.30) / 0.70;
+      vec2 dir = p / max(r, 1e-4);
+      float d = uTime * (2.2 / (0.30 + rr * 1.5));
+      float cs = cos(d), sn = sin(d);
+      vec2 q = mat2(cs, -sn, sn, cs) * dir;
+      float sw = fbm(q * 2.6 + vec2(rr * 5.0, uTime * 0.08));
+      float bands = fbm(vec2(rr * 34.0 + sw * 1.6, sw * 1.5));
+      float thin = pow(0.5 + 0.5 * sin(rr * 70.0 + sw * 6.0), 6.0);
+      float amber = smoothstep(0.52, 0.72, fbm(vec2(rr * 17.0 + 7.3, sw)));
+      vec3 col = mix(vec3(0.0, 0.16, 0.24), vec3(0.04, 0.72, 0.82), smoothstep(0.3, 0.7, bands));
+      col = mix(col, vec3(1.0, 0.62, 0.30), amber * 0.9);
+      col = mix(col, vec3(0.75, 1.0, 1.0), thin * exp(-rr * 2.5));
+      float knot = exp(-pow((rr - 0.22) / 0.07, 2.0)) * pow(max(0.0, q.x), 40.0);   // ponto quente em órbita
+      float inten = (0.12 + 1.5 * bands * bands + 0.8 * thin) * (0.35 + 0.9 * exp(-rr * 2.2)) * uHeat;
+      float edge = smoothstep(0.0, 0.04, rr) * (1.0 - smoothstep(0.55, 1.0, r));
+      gl_FragColor = vec4(col * inten + vec3(0.8, 1.0, 1.0) * knot * 1.6, edge);
+    }`,
+  transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide,
+});
+const diskGeo = new T.PlaneGeometry(2, 2);
+const disk = new T.Mesh(diskGeo, diskMat);
+disk.rotation.set(-Math.PI / 2 + 0.34, 0, 0.08);
+disk.renderOrder = 3;
+bh.add(disk);
+
+// metade da FRENTE do disco: redesenhada por cima do aro redondo (cobre o aro de verdade)
+const frontMat = diskMat.clone();
+frontMat.uniforms = diskMat.uniforms;               // mesmo movimento e brilho do disco
+frontMat.blending = T.NormalBlending;               // cobre o que está atrás, em vez de só somar luz
+frontMat.vertexShader = 'varying vec2 vUv; varying float vSide; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vec3 c = modelMatrix[3].xyz; vSide = dot(normalize(w.xyz - c), normalize(cameraPosition - c)); gl_Position = projectionMatrix * viewMatrix * w; }';
+frontMat.fragmentShader = diskMat.fragmentShader
+  .replace('varying vec2 vUv;', 'varying vec2 vUv; varying float vSide;')
+  .replace('knot * 1.6, edge);', 'knot * 1.6, edge * smoothstep(0.0, 0.18, vSide) * (1.0 - smoothstep(0.62, 0.90, r)));');
+const diskFront = new T.Mesh(diskGeo, frontMat);
+diskFront.renderOrder = 8;                          // o aro redondo é 7
+disk.add(diskFront);                                // acompanha posição, inclinação e tamanho do disco
+
+// máscara preta: garante um centro absolutamente negro (horizonte de eventos)
+const occluderMat = new T.SpriteMaterial({ map: ctx.discTex, color: 0x000000, transparent: true, depthWrite: false });
+const occluder = new T.Sprite(occluderMat);
+occluder.renderOrder = 6;
+occluder.scale.setScalar(2.3);
+bh.add(occluder);
+
+// halo suave
+const haloMat = new T.SpriteMaterial({ map: ctx.glowTex, color: 0x14b8d8, transparent: true, opacity: 0.26, blending: T.AdditiveBlending, depthWrite: false });
+const halo = new T.Sprite(haloMat);
+halo.renderOrder = 1;
+bh.add(halo);
+
+// aro de fóton brilhante
+const photonMat = new T.SpriteMaterial({ map: ctx.lensTex, color: 0xffffff, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
+const photon = new T.Sprite(photonMat);
+photon.renderOrder = 4;
+bh.add(photon);
+
+// partículas em espiral caindo no buraco
+const infallGeo = new T.BufferGeometry();
+{
+  const pos = new Float32Array(INFALL_N * 3);
+  const aAng = new Float32Array(INFALL_N), aRad = new Float32Array(INFALL_N), aY = new Float32Array(INFALL_N),
+    aSpd = new Float32Array(INFALL_N), aSize = new Float32Array(INFALL_N), aLife0 = new Float32Array(INFALL_N);
+  for (let i = 0; i < INFALL_N; i++) {
+    aAng[i] = ctx.rnd(TAU); aRad[i] = 0.52 + Math.pow(Math.random(), 0.7) * 0.48; aY[i] = ctx.rnd(-0.12, 0.12);
+    aSpd[i] = ctx.rnd(0.45, 1.5); aSize[i] = ctx.rnd(1.0, 2.6); aLife0[i] = Math.random();
+  }
+  infallGeo.setAttribute('position', new T.BufferAttribute(pos, 3));
+  infallGeo.setAttribute('aAng', new T.BufferAttribute(aAng, 1));
+  infallGeo.setAttribute('aRad', new T.BufferAttribute(aRad, 1));
+  infallGeo.setAttribute('aY', new T.BufferAttribute(aY, 1));
+  infallGeo.setAttribute('aSpd', new T.BufferAttribute(aSpd, 1));
+  infallGeo.setAttribute('aSize', new T.BufferAttribute(aSize, 1));
+  infallGeo.setAttribute('aLife0', new T.BufferAttribute(aLife0, 1));
+  infallGeo.boundingSphere = new T.Sphere(new T.Vector3(), 100);
+}
+const infallMat = new T.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uR: { value: 3 }, uScale: { value: 800 } },
+  vertexShader: `
+    attribute float aAng, aRad, aY, aSpd, aSize, aLife0;
+    uniform float uTime, uR, uScale;
+    varying float vA; varying float vT;
+    void main(){
+      float life = fract(uTime * 0.040 * aSpd + aLife0);
+      float rad = mix(aRad * uR * 2.25, uR * 1.18, pow(life, 1.6));
+      float ang = aAng + life * 2.2 * aSpd + (1.0 - life) * 1.5;
+      vec3 pos = vec3(cos(ang) * rad, aY * uR * (1.0 - life * 0.9), sin(ang) * rad);
+      float tilt = 0.34; float cy = cos(tilt), sy = sin(tilt);
+      pos = vec3(pos.x, pos.y * cy - pos.z * sy, pos.y * sy + pos.z * cy);
+      vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = aSize * uScale / max(-mv.z, 1.0);
+      vA = sin(life * 3.14159) * (0.25 + 0.55 * (1.0 - life));
+      vT = life;
+    }`,
+  fragmentShader: `
+    varying float vA; varying float vT;
+    void main(){
+      vec2 c = gl_PointCoord - 0.5; float d = length(c);
+      if(d > 0.5) discard;
+      float a = smoothstep(0.5, 0.02, d) * vA;
+      vec3 col = mix(vec3(1.0, 0.30, 0.05), vec3(1.0, 0.72, 0.30), 1.0 - vT);
+      gl_FragColor = vec4(col * a * 0.42, a);
+    }`,
+  transparent: true, blending: T.AdditiveBlending, depthWrite: false,
+});
+const infall = new T.Points(infallGeo, infallMat);
+infall.frustumCulled = false;
+infall.renderOrder = 2;
+ctx.scene.add(infall);
+
+/* ======================================================================
+   NAVE (JOGADOR + CHEFE DO NÍVEL 5)
+   Modelo conforme a prancha de conceito: caça angular de casco grafite,
+   asas em delta com faixas de luz ciano, duas nacelas no ombro com
+   escapamentos em caixa e um propulsor redondo central. O chefe do
+   nível 5 usa a mesma forma na paleta vermelha.
+   ====================================================================== */
+const ship = new T.Group();
+let engineGlows = [];
+const bossShip = new T.Group();
+let bossEngineGlows = [];
+let bossHullMat = null;
+
+// casco facetado: anéis (meia seção, do topo à quilha) ligados ao longo de z
+function shipLoftGeo(stations) {
+  const rings = stations.map((st) => {
+    const h = st.ring, r = [];
+    for (let i = 0; i < h.length; i++) r.push([h[i][0], h[i][1], st.z]);
+    for (let i = h.length - 2; i >= 1; i--) r.push([-h[i][0], h[i][1], st.z]);
+    return r;
+  });
+  const v = [];
+  for (let i = 0; i < rings.length - 1; i++) {
+    const A = rings[i], B = rings[i + 1], n = A.length;
+    for (let j = 0; j < n; j++) {
+      const k = (j + 1) % n;
+      v.push(A[j][0], A[j][1], A[j][2], A[k][0], A[k][1], A[k][2], B[k][0], B[k][1], B[k][2]);
+      v.push(A[j][0], A[j][1], A[j][2], B[k][0], B[k][1], B[k][2], B[j][0], B[j][1], B[j][2]);
+    }
+  }
+  const last = rings[rings.length - 1];
+  for (let j = 0; j < last.length; j++) {
+    const k = (j + 1) % last.length;
+    v.push(last[j][0], last[j][1], last[j][2], last[k][0], last[k][1], last[k][2], 0, 0, last[j][2]);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(v), 3));
+  g.computeVertexNormals();
+  return g;
+}
+// placa extrudada a partir de um contorno no plano x-z (lista [[x, z], ...])
+function shipPlateGeo(pts, depth, bevel) {
+  const sh = new T.Shape();
+  pts.forEach((p, i) => { if (i === 0) sh.moveTo(p[0], -p[1]); else sh.lineTo(p[0], -p[1]); });
+  sh.closePath();
+  const g = new T.ExtrudeGeometry(sh, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, steps: 1, curveSegments: 1 });
+  g.rotateX(-Math.PI / 2);
+  g.computeVertexNormals();
+  return g;
+}
+function buildShip(grp, glows, isBoss) {
+  const std = (color, extra) => new T.MeshStandardMaterial(Object.assign({ color, metalness: 0.5, roughness: 0.46, flatShading: true, side: T.DoubleSide }, extra));
+  const hullMat = std(isBoss ? 0x8f1a20 : 0x505a65, { emissive: isBoss ? 0x2a0508 : 0x0d141c, emissiveIntensity: 0.6 });
+  const wingMat = std(isBoss ? 0x74141a : 0x434d58, { emissive: isBoss ? 0x240507 : 0x0a1118, emissiveIntensity: 0.6 });
+  const plateMat = std(isBoss ? 0x5c1015 : 0x353e48);
+  const darkMat = std(isBoss ? 0x23050a : 0x141a21, { roughness: 0.6 });
+  const glowMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff4a40 : 0x6fe6ff, side: T.DoubleSide });
+  const nozzleMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff8f8f : 0xb6f8ff, side: T.DoubleSide });
+  const glassMat = std(isBoss ? 0x200406 : 0x0a1c28, { metalness: 0.8, roughness: 0.08, transparent: true, opacity: 0.62, emissive: isBoss ? 0x661010 : 0x0b4a60, emissiveIntensity: 0.35 });
+  const lineMat = new T.LineBasicMaterial({ color: isBoss ? 0x2b0407 : 0x0c1116 });
+  const frameMat = new T.LineBasicMaterial({ color: isBoss ? 0xb05058 : 0x8b9aa8 });
+  const glowCol = isBoss ? 0xff3b3b : 0x6fdcff;
+  const V = (x, y, z) => new T.Vector3(x, y, z);
+
+  const add = (geo, mat, parent, x, y, z) => {
+    const m = new T.Mesh(geo, mat);
+    m.position.set(x || 0, y || 0, z || 0);
+    (parent || grp).add(m);
+    return m;
+  };
+  const box = (w, h, d, mat, parent, x, y, z) => add(new T.BoxGeometry(w, h, d), mat, parent, x, y, z);
+  const edges = (mesh, mat) => mesh.add(new T.LineSegments(new T.EdgesGeometry(mesh.geometry, 18), mat || lineMat));
+  const lines = (pts, parent) => (parent || grp).add(new T.Line(new T.BufferGeometry().setFromPoints(pts.map((p) => V(p[0], p[1], p[2]))), lineMat));
+  // faixa de luz: fita achatada que acompanha uma sequência de pontos sobre a superfície
+  const strip = (pts, w, parent) => {
+    const v = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = V(...pts[i]), b = V(...pts[i + 1]), d = b.clone().sub(a).normalize();
+      const s = V(d.z, 0, -d.x).normalize().multiplyScalar(w / 2);
+      a.addScaledVector(d, -w * 0.3); b.addScaledVector(d, w * 0.3);
+      const q = [a.clone().add(s), a.clone().sub(s), b.clone().sub(s), b.clone().add(s)];
+      [0, 1, 2, 0, 2, 3].forEach((k) => v.push(q[k].x, q[k].y, q[k].z));
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+    add(g, glowMat, parent);
+  };
+  // placa facetada: contorno no plano x-z com altura própria em cada ponto
+  const slab = (pts, top, bot, mat, parent) => {
+    const n = pts.length, v = [];
+    const tri = T.ShapeUtils.triangulateShape(pts.map((p) => new T.Vector2(p[0], p[1])), []);
+    const put = (i, f) => v.push(pts[i][0], f(pts[i][0], pts[i][1]), pts[i][1]);
+    tri.forEach((t) => { t.forEach((i) => put(i, top)); t.forEach((i) => put(i, bot)); });
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      put(i, top); put(j, top); put(j, bot); put(i, top); put(j, bot); put(i, bot);
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+    g.computeVertexNormals();
+    const m = add(g, mat, parent);
+    edges(m);
+    return m;
+  };
+
+  // ---- fuselagem: bico em cinzel, quinas facetadas
+  // z, altura do dorso, [x,y] do ombro, x e y da quina lateral, fundo da quilha
+  const F = [
+    [2.05, 0.015, 0.10, 0.005, 0.14, -0.02, -0.05],
+    [1.55, 0.125, 0.23, 0.095, 0.42, -0.01, -0.13],
+    [0.90, 0.205, 0.34, 0.155, 0.70, 0.00, -0.19],
+    [0.10, 0.265, 0.39, 0.210, 0.72, 0.02, -0.21],
+    [-0.70, 0.295, 0.36, 0.220, 0.64, 0.03, -0.20],
+    [-1.50, 0.200, 0.27, 0.150, 0.46, 0.02, -0.13],
+  ];
+  edges(add(shipLoftGeo(F.map((s) => ({ z: s[0], ring: [[0, s[1]], [s[2], s[3]], [s[4], s[5]], [0, s[6]]] }))), hullMat));
+  const at = (z) => {                                  // seção da fuselagem interpolada em z
+    let i = 0;
+    while (i < F.length - 2 && z < F[i + 1][0]) i++;
+    const k = ctx.clamp((F[i][0] - z) / (F[i][0] - F[i + 1][0]), 0, 1);
+    return F[i].map((v, j) => v + (F[i + 1][j] - v) * k);
+  };
+  const skin = (sx, z, t) => { const s = at(z); return [sx * (s[2] + (s[4] - s[2]) * t), s[3] + (s[5] - s[3]) * t + 0.024, z]; };
+
+  const wTop = (x) => 0.095 - 0.055 * ctx.clamp((x - 0.5) / 1.7, 0, 1);
+  const wBot = (x) => -0.085 + 0.045 * ctx.clamp((x - 0.5) / 1.7, 0, 1);
+  const wp = (x, z) => [x, wTop(x) + 0.012, z];
+
+  [-1, 1].forEach((sx) => {
+    const side = new T.Group();
+    side.scale.x = sx;
+    grp.add(side);
+    // ---- asa em delta com a ponta cortada
+    slab([[0.50, 0.85], [0.95, 0.18], [2.16, -0.96], [2.11, -1.38], [1.30, -1.42], [0.45, -1.64]], wTop, wBot, wingMat, side);
+    // placas em relevo e linhas de painel
+    slab([[0.82, -0.22], [1.20, -0.34], [1.62, -0.80], [1.40, -1.02], [0.86, -0.92]], (x) => wTop(x) + 0.018, wTop, plateMat, side);
+    slab([[1.05, -1.15], [1.95, -1.24], [1.92, -1.33], [1.08, -1.36]], (x) => wTop(x) + 0.012, wTop, plateMat, side);
+    lines([wp(0.95, 0.18), wp(1.25, -0.34), wp(2.10, -1.02)], side);
+    lines([wp(0.75, -1.08), wp(2.12, -1.22)], side);
+    lines([wp(1.30, -1.42), wp(1.15, -0.95), wp(1.20, -0.34)], side);
+    lines([wp(1.65, -0.50), wp(1.62, -1.12)], side);
+    for (let i = 0; i < 4; i++) box(0.018, 0.012, 0.11, darkMat, side, 1.72 + i * 0.05, wTop(1.8) + 0.008, -0.86 - i * 0.035);
+    // faixa ciano: sai da fuselagem, atravessa a asa e dobra para a ponta
+    strip([wp(0.74, 0.34), wp(1.14, -0.52), wp(1.92, -1.08), wp(2.13, -0.99)], 0.052, side);
+    box(0.035, 0.03, 0.09, glowMat, side, 2.14, 0.0, -1.30);
+    // canhão sob a asa: casulo, cano longo que passa do bordo de ataque, anéis e boca luminosa
+    const tube = (r0, r1, len, z, mat) => { const m = add(new T.CylinderGeometry(r0 * 0.85, r1 * 0.85, len, 10), mat, side, 1.45, -0.16, z); m.rotation.x = Math.PI / 2; };
+    box(0.11, 0.09, 0.32, darkMat, side, 1.45, -0.085, -0.72);      // suporte preso à asa
+    tube(0.115, 0.115, 0.70, -0.72, plateMat);                      // casulo
+    tube(0.06, 0.115, 0.18, -1.16, darkMat);                        // traseira afilada
+    tube(0.062, 0.062, 0.64, -0.05, darkMat);                       // cano
+    tube(0.086, 0.086, 0.07, -0.30, plateMat);
+    tube(0.082, 0.082, 0.12, 0.30, plateMat);                       // freio de boca
+    tube(0.045, 0.045, 0.04, 0.37, glowMat);
+    box(0.03, 0.03, 0.46, glowMat, side, 1.548, -0.16, -0.72);      // filete de energia
+    // faixas do bico e da quina dianteira
+    strip([skin(sx, 1.38, 1.0), skin(sx, 1.15, 0.86), skin(sx, 0.90, 0.72), skin(sx, 0.50, 0.55), skin(sx, 0.10, 0.34), skin(sx, -0.12, 0.30)], 0.048);
+    strip([skin(sx, 1.78, 0.97), skin(sx, 1.55, 0.97)], 0.03);
+    lines([skin(sx, 1.90, 0.1), skin(sx, 1.20, 0.15), skin(sx, 0.55, 0.05)]);
+    box(0.09, 0.02, 0.17, darkMat, null, sx * 0.46, skin(sx, 0.95, 0.4)[1], 0.95).rotation.y = sx * -0.35;
+    const port = add(new T.TorusGeometry(0.045, 0.018, 6, 12), darkMat, null, sx * 0.66, -0.035, 0.62);
+    port.rotation.y = sx * 1.2;
+
+    // trilhos ao lado do cockpit
+    box(0.06, 0.07, 0.80, plateMat, null, sx * 0.235, 0.215, 0.40).rotation.set(0.06, sx * -0.07, 0);
+  });
+
+  // ---- cockpit: vidro facetado com moldura, banco e painel por dentro
+  const C = [[1.42, 0.035, 0.02], [1.00, 0.16, 0.105], [0.52, 0.215, 0.165], [0.16, 0.20, 0.14], [-0.02, 0.16, 0.095]];
+  box(0.11, 0.12, 0.07, darkMat, null, 0, 0.27, 0.30);                                // encosto do banco
+  box(0.20, 0.02, 0.10, darkMat, null, 0, 0.245, 0.78);                               // painel
+  box(0.07, 0.008, 0.02, glowMat, null, 0, 0.26, 0.76);
+  const canopy = add(shipLoftGeo(C.map(([z, w, h]) => {
+    const b = at(z)[1] - 0.012;
+    return { z, ring: [[0, b + h], [w * 0.62, b + h * 0.78], [w, b - 0.02], [0, b - 0.03]] };
+  })), glassMat);
+  edges(canopy, frameMat);
+  // ---- dorso: espinha, caixa de sensores e grelhas
+  slab([[-0.17, -0.02], [0.17, -0.02], [0.23, -0.55], [0.14, -1.05], [-0.14, -1.05], [-0.23, -0.55]], (x, z) => at(z)[1] + 0.045, (x, z) => at(z)[1] - 0.06, plateMat);
+  box(0.16, 0.07, 0.24, darkMat, null, 0, 0.345, -0.88);
+  box(0.08, 0.03, 0.10, hullMat, null, 0, 0.385, -0.86);
+  for (let i = 0; i < 5; i++) box(0.20, 0.014, 0.022, darkMat, null, 0, 0.335, -1.06 - i * 0.045);
+  box(0.12, 0.012, 0.14, darkMat, null, 0, at(-0.32)[1] + 0.05, -0.32);
+
+  // ---- propulsor redondo central (o único aceso)
+  const cyl = (r1, r2, len, z, mat) => { const m = add(new T.CylinderGeometry(r1, r2, len, 18, 1, true), mat, null, 0, 0.11, z); m.rotation.x = Math.PI / 2; return m; };
+  edges(cyl(0.22, 0.25, 0.34, -1.48, hullMat));
+  edges(cyl(0.27, 0.27, 0.16, -1.73, plateMat));
+  cyl(0.23, 0.285, 0.24, -1.93, darkMat);
+  [-1.63, -1.82].forEach((z) => add(new T.TorusGeometry(0.262, 0.018, 8, 28), glowMat, null, 0, 0.11, z));
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6;
+    box(0.05, 0.03, 0.16, hullMat, null, Math.cos(a) * 0.275, 0.11 + Math.sin(a) * 0.275, -1.73).rotation.z = a + Math.PI / 2;
+  }
+  add(new T.CircleGeometry(0.22, 20), nozzleMat, null, 0, 0.11, -2.03);
+  const cm = new T.SpriteMaterial({ map: ctx.glowTex, color: glowCol, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
+  const cg = new T.Sprite(cm);
+  cg.position.set(0, 0.11, -2.14);
+  cg.scale.setScalar(1.45);
+  cg.userData.k = 0.9;
+  grp.add(cg);
+  glows.push(cg);
+
+  grp.scale.setScalar(SHIP_SCALE);
+  return hullMat;
+}
+buildShip(ship, engineGlows, false);
+ctx.scene.add(ship);
+
+/* ---------- escudo: bolha de energia hexagonal ao redor da nave ---------- */
+const shieldGeo = new T.SphereGeometry(1, 44, 28);
+shieldGeo.scale(2.30, 1.45, 2.62);                 // elipsoide que abraça o casco (modelo: ±2,05 nariz/cauda)
+const shieldMat = new T.ShaderMaterial({
+  uniforms: {
+    uTime: { value: 0 }, uAlpha: { value: 0 }, uPulse: { value: 0 }, uHexK: { value: 1.75 },
+    uCenter: { value: new T.Vector3() }, uImpact: { value: new T.Vector3(0, 1, 0) }
+  },
+  transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+  vertexShader: `
+    varying vec3 vPos; varying vec3 vNObj; varying vec3 vN; varying vec3 vV; varying vec3 vW;
+    void main() {
+      vPos = position;
+      vNObj = normalize(normal);
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vW = wp.xyz;
+      vec4 mv = viewMatrix * wp;
+      vN = normalize(normalMatrix * normal);
+      vV = normalize(-mv.xyz);
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    uniform float uTime, uAlpha, uPulse, uHexK;
+    uniform vec3 uCenter, uImpact;
+    varying vec3 vPos; varying vec3 vNObj; varying vec3 vN; varying vec3 vV; varying vec3 vW;
+    const vec2 HR = vec2(1.0, 1.7320508);
+    // distância à borda da célula (0 na borda, 0.5 no centro) e ao vértice mais próximo
+    vec2 hexCell(vec2 p) {
+      vec2 h = HR * 0.5;
+      vec2 a = mod(p, HR) - h;
+      vec2 b = mod(p - h, HR) - h;
+      vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+      vec2 ga = abs(gv);
+      float d = max(dot(ga, vec2(0.5, 0.8660254)), ga.x);
+      float ed = 0.5 - d;
+      float vd = min(length(ga - vec2(0.5, 0.2887)), length(ga - vec2(0.0, 0.5774)));
+      return vec2(ed, vd);
+    }
+    float hexLayer(vec2 p, float w) {
+      vec2 c = hexCell(p);
+      float line = 1.0 - smoothstep(0.0, w, c.x);
+      float node = 1.0 - smoothstep(0.0, w * 2.0, c.y);
+      return line + node * 0.55;
+    }
+    void main() {
+      vec3 p = vPos * uHexK;
+      vec3 w = pow(abs(normalize(vNObj)), vec3(5.0));
+      w /= (w.x + w.y + w.z);
+      float hx = hexLayer(p.zy, 0.075) * w.x + hexLayer(p.xz, 0.075) * w.y + hexLayer(p.xy, 0.075) * w.z;
+      float hx2 = hexLayer(p.yx * 1.9 + 0.31, 0.085) * w.z + hexLayer(p.zy * 1.9 + 0.31, 0.085) * w.x + hexLayer(p.xz * 1.9 + 0.31, 0.085) * w.y;
+      float fres = pow(1.0 - clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0), 2.2);
+      // onda de impacto expandindo do ponto de onde veio o dano
+      vec3 wd = normalize(vW - uCenter);
+      float ang = acos(clamp(dot(wd, normalize(uImpact)), -1.0, 1.0));
+      float ring = exp(-pow((ang - (1.0 - uPulse) * 2.9) * 3.0, 2.0)) * uPulse;
+      float shimmer = 0.86 + 0.14 * sin(uTime * 5.5);
+      float glow = (hx * (0.50 + 0.40 * fres) + hx2 * 0.08 + fres * 0.88 + 0.015 + ring * 0.9) * shimmer;
+      float a = clamp(glow * uAlpha, 0.0, 0.85);
+      vec3 col = mix(vec3(0.07, 0.52, 0.78), vec3(0.72, 0.95, 1.0), clamp(fres * 0.50 + hx * 0.45 + ring * 0.8, 0.0, 1.0));
+      gl_FragColor = vec4(col, a);
+    }`
+});
+const shield = new T.Mesh(shieldGeo, shieldMat);
+shield.frustumCulled = false;
+shield.renderOrder = 4;
+shield.visible = false;
+ship.add(shield);
+const shieldGlowMat = new T.SpriteMaterial({ map: ctx.glowTex, color: 0x5fd8ff, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false });
+const shieldGlow = new T.Sprite(shieldGlowMat);
+shieldGlow.scale.setScalar(6.6);
+shieldGlow.visible = false;
+ship.add(shieldGlow);
+const shieldImpactDir = new T.Vector3(0, 1, 0);
+// o "pixel" da nave: ao cruzar o horizonte a nave vira um único pixel, que continua caindo até o centro
+const shipPxEl = document.getElementById('shipPx');
+bossHullMat = buildShip(bossShip, bossEngineGlows, true);
+bossShip.visible = false;
+ctx.scene.add(bossShip);
+
+/* ======================================================================
+   PARTÍCULAS (CPU): rastros, destroços, explosões
+   ====================================================================== */
+const pPos = new Float32Array(P_MAX * 3), pCol = new Float32Array(P_MAX * 3), pSize = new Float32Array(P_MAX), pAlpha = new Float32Array(P_MAX);
+const pGeo = new T.BufferGeometry();
+pGeo.setAttribute('position', new T.BufferAttribute(pPos, 3).setUsage(T.DynamicDrawUsage));
+pGeo.setAttribute('aColor', new T.BufferAttribute(pCol, 3).setUsage(T.DynamicDrawUsage));
+pGeo.setAttribute('aSize', new T.BufferAttribute(pSize, 1).setUsage(T.DynamicDrawUsage));
+pGeo.setAttribute('aAlpha', new T.BufferAttribute(pAlpha, 1).setUsage(T.DynamicDrawUsage));
+pGeo.boundingSphere = new T.Sphere(new T.Vector3(), 500);
+const pMat = new T.ShaderMaterial({
+  uniforms: { uScale: { value: 800 } },
+  vertexShader: 'attribute vec3 aColor; attribute float aSize; attribute float aAlpha; uniform float uScale; varying vec3 vC; varying float vA;\n' +
+    'void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * mv; gl_PointSize = aSize * uScale / max(-mv.z, 1.0); vC = aColor; vA = aAlpha; }',
+  fragmentShader: 'varying vec3 vC; varying float vA; void main(){ vec2 c = gl_PointCoord - 0.5; float d = length(c); if(d > 0.5) discard; float a = smoothstep(0.5, 0.0, d) * vA; gl_FragColor = vec4(vC * a, a); }',
+  transparent: true, blending: T.AdditiveBlending, depthWrite: false,
+});
+const pPoints = new T.Points(pGeo, pMat);
+pPoints.frustumCulled = false;
+ctx.scene.add(pPoints);
+const plist = [];
+const _v1 = new T.Vector3(), _v2 = new T.Vector3();
+const _pv = new T.Vector3(), _seg = new T.Vector3(), _cp = new T.Vector3();
+const puffs = [];   // nuvens de poeira (poucas, por causa do celular)
+function puff(pos, radius, vel) {
+  spawnGrains(pos, radius, vel);
+  let c = puffs.find((o) => o.t >= o.life);
+  if (!c) {
+    if (puffs.length >= PUFF_MAX) return;
+    const sp = new T.Sprite(new T.SpriteMaterial({ map: ctx.glowTex, color: 0xa39a8a, transparent: true, depthWrite: false }));
+    ctx.scene.add(sp); c = { sp }; puffs.push(c);
+  }
+  c.t = 0; c.life = 1.1 + Math.random() * 0.6; c.r = radius;
+  c.sp.position.copy(pos); c.sp.scale.setScalar(radius); c.sp.material.opacity = 0.6; c.sp.visible = true;
+}
+function updatePuffs(dt) {
+  for (const c of puffs) {
+    if (c.t >= c.life) continue;
+    c.t += dt;
+    const k = Math.min(1, c.t / c.life);
+    c.sp.scale.setScalar(c.r * (1 + 3.2 * Math.sqrt(k)));   // espalha rápido e vai parando
+    c.sp.material.opacity = 0.6 * (1 - k) * (1 - k);        // some aos poucos
+    c.sp.visible = k < 1;
+  }
+}
+// grãos: objetos minúsculos que saem da poeira, quicam nas pedras e somem (um só desenho para todos)
+const grains = [];
+let grainMesh = null;
+const _gm = new T.Object3D(), _gn = new T.Vector3();
+function spawnGrains(pos, radius, vel) {
+  const n = Math.min(14, Math.round(5 + radius * 8));
+  for (let k = 0; k < n; k++) {
+    const d = new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize();
+    const v = d.clone().multiplyScalar(radius * ctx.rnd(0.6, 2.6));
+    if (vel) v.add(vel);
+    const up = pos.clone().normalize();
+    const vr = v.dot(up);
+    v.addScaledVector(up, -vr);
+    if (grains.length >= GRAIN_MAX) grains.shift();   // cheio: sai o mais antigo
+    const shells = [1, ...LEVEL_SHELLS], here = pos.length() / ctx.shellR();
+    const shell = shells.reduce((b, x) => Math.abs(x - here) < Math.abs(b - here) ? x : b);
+    grains.push({ shell, p: pos.clone().addScaledVector(d, radius * 0.3), v, r: pos.length(), t: 0, life: ctx.rnd(35, 60),
+      size: ctx.rnd(0.012, 0.024) * ctx.view.obj * ctx.wscale(), rot: ctx.rnd(0, 6), spin: ctx.rnd(-4, 4) });
+  }
+}
+function updateGrains(dt) {
+  if (!grainMesh) {
+    if (!grains.length) return;
+    grainMesh = new T.InstancedMesh(dustGeo, dustMat, GRAIN_MAX);
+    grainMesh.frustumCulled = false;
+    ctx.scene.add(grainMesh);
+  }
+  for (let i = grains.length - 1; i >= 0; i--) {
+    const g = grains[i];
+    g.t += dt;
+    if (g.t >= g.life) { grains[i] = grains[grains.length - 1]; grains.pop(); continue; }
+    const Rs = ctx.shellR();
+    g.r += (g.shell * Rs - g.r) * (1 - Math.exp(-0.9 * dt));      // assenta na casca mais próxima
+    const cruzeiro = 0.34 * Math.max(1e-4, ctx.astRate() * ctx.state.slow) * Rs, vl = g.v.length();   // passo das pedras
+    if (vl > 1e-5) g.v.multiplyScalar(ctx.damp(vl, cruzeiro, 0.8, dt) / vl);
+    g.p.addScaledVector(g.v, dt).setLength(g.r);
+    _gn.copy(g.p).normalize();
+    g.v.addScaledVector(_gn, -g.v.dot(_gn));
+    for (const a of asteroids) {                  // quica nas pedras
+      const rr = ctx.astRadius(a) + g.size;
+      if (g.p.distanceToSquared(a.mesh.position) >= rr * rr) continue;
+      _gn.copy(g.p).sub(a.mesh.position).normalize();
+      g.p.copy(a.mesh.position).addScaledVector(_gn, rr); g.r = g.p.length();
+      const vn = g.v.dot(_gn);
+      if (vn < 0) g.v.addScaledVector(_gn, -1.3 * vn);
+      break;
+    }
+  }
+  for (let i = 0; i < grains.length; i++) {
+    const g = grains[i];
+    g.rot += g.spin * dt;
+    _gm.position.copy(g.p);
+    _gm.rotation.set(g.rot, g.rot * 0.7, 0);
+    _gm.scale.setScalar(g.size * Math.min(1, (g.life - g.t) / 1.2));   // encolhe até sumir
+    _gm.updateMatrix();
+    grainMesh.setMatrixAt(i, _gm.matrix);
+  }
+  grainMesh.count = grains.length;
+  grainMesh.instanceMatrix.needsUpdate = true;
+}
+function clearPuffs() { grains.length = 0; if (grainMesh) grainMesh.count = 0; for (const c of puffs) { c.t = c.life; c.sp.visible = false; } }
+function emitParticle(px, py, pz, vx, vy, vz, life, size, r, g, b, grav, drag) {
+  if (plist.length >= P_MAX) return;
+  const ws = ctx.wscale();                 // o efeito encolhe junto com o mundo (a nave e o que voa)
+  size *= ws; vx *= ws; vy *= ws; vz *= ws;
+  plist.push({ x: px, y: py, z: pz, vx, vy, vz, life, maxLife: life, size, r, g, b, grav: grav || 0, drag: drag === undefined ? 1.5 : drag });
+}
+function updateParticles(dt) {
+  updatePuffs(dt);
+  updateGrains(dt);
+  let n = 0;
+  for (let i = plist.length - 1; i >= 0; i--) {
+    const p = plist[i];
+    p.life -= dt;
+    if (p.life <= 0) { plist[i] = plist[plist.length - 1]; plist.pop(); continue; }
+    if (p.grav > 0) {
+      const d2 = p.x * p.x + p.y * p.y + p.z * p.z;
+      const d = Math.sqrt(d2) || 1;
+      const a = -p.grav * 260 / Math.max(d2, 16);
+      p.vx += (p.x / d) * a * dt; p.vy += (p.y / d) * a * dt; p.vz += (p.z / d) * a * dt;
+    }
+    const dr = Math.exp(-p.drag * dt);
+    p.vx *= dr; p.vy *= dr; p.vz *= dr;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+  }
+  for (let i = 0; i < plist.length; i++) {
+    const p = plist[i];
+    const k = p.life / p.maxLife;
+    pPos[n * 3] = p.x; pPos[n * 3 + 1] = p.y; pPos[n * 3 + 2] = p.z;
+    pCol[n * 3] = p.r; pCol[n * 3 + 1] = p.g; pCol[n * 3 + 2] = p.b;
+    pSize[n] = p.size * (0.35 + 0.65 * k);
+    pAlpha[n] = k * k * 1.2;
+    n++;
+  }
+  pGeo.setDrawRange(0, n);
+  pGeo.attributes.position.needsUpdate = true;
+  pGeo.attributes.aColor.needsUpdate = true;
+  pGeo.attributes.aSize.needsUpdate = true;
+  pGeo.attributes.aAlpha.needsUpdate = true;
+}
+
+/* ======================================================================
+   ASTEROIDES
+   ====================================================================== */
+/* pedaços de basalto irregulares: icosaedro com saliências e reentrâncias (conforme a prancha
+   original — silhueta arredondada e cheia de volumes, não um cristal facetado) */
+const rockGeos = [];   // preenchido abaixo, junto com as texturas
+const asteroids = [];
+const reticleMat = new T.SpriteMaterial({ map: ctx.ringTex, color: 0xaef0ff, transparent: true, opacity: 0.0, blending: T.AdditiveBlending, depthWrite: false, depthTest: false });
+const reticle = new T.Sprite(reticleMat);
+reticle.renderOrder = 7;
+ctx.scene.add(reticle);
+
+// ---- A CASCA: esfera translúcida ao redor do buraco negro onde a nave e os asteroides vivem
+const shellMesh = new T.Mesh(new T.SphereGeometry(1, 56, 36), new T.ShaderMaterial({
+  uniforms: { uColor: { value: new T.Color(0x6fb0ff) } },
+  vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'uniform vec3 uColor; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0); float g = f * 0.16 + 0.010; gl_FragColor = vec4(uColor * g, g); }',
+  transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide,
+}));
+shellMesh.renderOrder = 1;
+ctx.scene.add(shellMesh);
+const shellWire = new T.LineSegments(
+  new T.WireframeGeometry(new T.SphereGeometry(1, 72, 36)),
+  new T.LineBasicMaterial({ color: 0x5f9fff, transparent: true, opacity: 0.085, blending: T.AdditiveBlending, depthWrite: false })
+);
+ctx.scene.add(shellWire);
+// ---- A CASCA-LIMITE EXTERNA (bem maior): também gera asteroides/poeira e destrói o que encosta nela
+const limitMesh = new T.Mesh(new T.SphereGeometry(1, 48, 28), new T.ShaderMaterial({
+  uniforms: { uColor: { value: new T.Color(0x9d7bff) } },
+  vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'uniform vec3 uColor; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0); float g = f * 0.085 + 0.006; gl_FragColor = vec4(uColor * g, g); }',
+  transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide,
+}));
+limitMesh.renderOrder = 1;
+ctx.scene.add(limitMesh);
+const limitWire = new T.LineSegments(
+  new T.WireframeGeometry(new T.SphereGeometry(1, 48, 24)),
+  new T.LineBasicMaterial({ color: 0x8f6dff, transparent: true, opacity: 0.055, blending: T.AdditiveBlending, depthWrite: false })
+);
+ctx.scene.add(limitWire);
+// ---- AS OUTRAS CASCAS: os níveis de altitude e a borda do buraco negro
+// 10 níveis iguais entre a camada dos asteroides (1) e a borda externa (LIMIT_OUT): 9 cascas intermediárias
+const astShellWires = [];
+LEVEL_SHELLS.forEach((k) => {
+
+  const w = new T.LineSegments(
+    new T.WireframeGeometry(new T.SphereGeometry(1, 32, 16)),
+    new T.LineBasicMaterial({ color: 0x5f9fff, transparent: true, opacity: 0.045, blending: T.AdditiveBlending, depthWrite: false })
+  );
+  w.userData.k = k;
+  ctx.scene.add(w);
+  astShellWires.push(w);
+});
+const holeShellWire = new T.LineSegments(
+  new T.WireframeGeometry(new T.SphereGeometry(1, 40, 20)),
+  new T.LineBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0.12, blending: T.AdditiveBlending, depthWrite: false })
+);
+ctx.scene.add(holeShellWire);
+// realce das cascas no modo desenvolvedor: muito mais destaque e uma cor para cada casca
+const SHELL_DEV = [
+  { wire: shellWire, mesh: shellMesh, col: 0x62e6ff, op: 0.32, seg: [20, 10] },      // casca da nave (camada 1): ciano
+  { wire: limitWire, mesh: limitMesh, col: 0xc59bff, op: 0.30, seg: [20, 10] },     // casca-limite externa: violeta
+  { wire: holeShellWire, col: 0xff9a4d, op: 0.6, seg: [14, 7] },                    // borda do buraco negro: laranja
+];
+astShellWires.forEach((w) => {
+  // níveis de altitude: verde
+  SHELL_DEV.push({ wire: w, col: 0x7dff9c, op: 0.11, seg: [14, 7] });
+});
+SHELL_DEV.forEach((s2) => {
+  s2.baseCol = s2.wire.material.color.getHex();
+  s2.baseOp = s2.wire.material.opacity;
+  s2.baseGeo = s2.wire.geometry;
+  s2.devGeo = new T.WireframeGeometry(new T.SphereGeometry(1, s2.seg[0], s2.seg[1]));   // malha mais limpa para observar
+  if (s2.mesh) s2.baseMeshCol = s2.mesh.material.uniforms.uColor.value.getHex();
+});
+function applyShellDevHighlight(on) {
+  SHELL_DEV.forEach((s2) => {
+    s2.wire.material.color.setHex(on ? s2.col : s2.baseCol);
+    s2.wire.material.opacity = on ? s2.op : s2.baseOp;
+    s2.wire.geometry = on ? s2.devGeo : s2.baseGeo;
+    if (s2.mesh) s2.mesh.material.uniforms.uColor.value.setHex(on ? s2.col : s2.baseMeshCol);
+  });
+}
+/* basalto cinza-escuro com a rede fina de rachaduras incandescentes da prancha original:
+   placas menores, veios estreitos e vermelho-alaranjados (mapa de cor + mapa emissivo, Voronoi) */
+/* asteroide vulcânico (prancha frente / 3-4 / costas): placas facetadas de basalto, crateras rasas e lava nas fendas.
+   Geometria e textura saem da mesma função, então o brilho cai exatamente dentro dos sulcos. Malha fechada. */
+function makeVolcanicRock() {
+  const dirs = (n, jit) => Array.from({ length: n }, (_, i) => {
+    const y = 1 - 2 * (i + 0.5) / n, q = Math.sqrt(1 - y * y), f = i * 2.39996;
+    return new T.Vector3(Math.cos(f) * q + ctx.rnd(-jit, jit), y + ctx.rnd(-jit, jit), Math.sin(f) * q + ctx.rnd(-jit, jit)).normalize();
+  });
+  const turn = new T.Quaternion().setFromEuler(new T.Euler(ctx.rnd(0, 6.3), ctx.rnd(0, 6.3), ctx.rnd(0, 6.3)));
+  const plates = dirs(24, 0.16).map((n) => ({ n: n.applyQuaternion(turn), h: ctx.rnd(0.9, 1.11), tone: ctx.rnd(0.7, 1.15),
+    tilt: new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).multiplyScalar(0.2) }));
+  const craters = dirs(9, 0.6).map((n) => ({ n, r: ctx.rnd(0.13, 0.27) }));
+  const sample = (x, y, z) => {
+    // distorção que deixa as fendas tortas
+    const wx = x + 0.045 * Math.sin(9 * y + 4 * z) + 0.02 * Math.sin(23 * z);
+    const wy = y + 0.045 * Math.sin(8 * z + 5 * x) + 0.02 * Math.sin(21 * x);
+    const wz = z + 0.045 * Math.sin(10 * x + 3 * y) + 0.02 * Math.sin(25 * y);
+    let d1 = -9, d2 = -9, p = plates[0];
+    for (const q of plates) {
+      const d = wx * q.n.x + wy * q.n.y + wz * q.n.z;
+      if (d > d1) { d2 = d1; d1 = d; p = q; } else if (d > d2) d2 = d;
+    }
+    const edge = d1 - d2;
+    let pit = 0;
+    for (const c of craters) {
+      const t = Math.hypot(x - c.n.x, y - c.n.y, z - c.n.z) / c.r;
+      if (t < 1) pit = Math.max(pit, (1 - t * t) * c.r * 0.32);
+    }
+    return { p, edge, pit };
+  };
+  // geometria: cada placa é um plano inclinado; sulco nas bordas
+  const g = new T.IcosahedronGeometry(1, 9);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const v = new T.Vector3().fromBufferAttribute(pos, i).normalize();
+    const { p, edge, pit } = sample(v.x, v.y, v.z);
+    const face = p.h / Math.max(0.8, v.dot(p.n) + v.dot(p.tilt) - p.n.dot(p.tilt));
+    const groove = 0.085 * Math.max(0, 1 - edge / 0.05);
+    const grit = 0.022 * Math.sin(17 * v.x + 13 * v.y) * Math.sin(19 * v.z - 11 * v.x);
+    v.multiplyScalar(Math.min(1.2, face) - groove - pit + grit);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  // texturas (mapa equiretangular, mesmas UVs do icosaedro)
+  const W = 512, H = 256;
+  const cC = document.createElement('canvas'), eC = document.createElement('canvas');
+  cC.width = eC.width = W; cC.height = eC.height = H;
+  const cx = cC.getContext('2d'), ex = eC.getContext('2d');
+  const cd = cx.createImageData(W, H), ed = ex.createImageData(W, H);
+  for (let py = 0; py < H; py++) {
+    const inc = ((py + 0.5) / H - 0.5) * Math.PI, ci = Math.cos(inc), y = -Math.sin(inc);
+    for (let px = 0; px < W; px++) {
+      const az = ((px + 0.5) / W - 0.5) * Math.PI * 2, x = -Math.cos(az) * ci, z = Math.sin(az) * ci;
+      const { p, edge, pit } = sample(x, y, z);
+      const flow = 0.62 + 0.55 * Math.sin(5 * x + 3 * z) * Math.sin(4 * y - 2 * x);   // trechos quentes e apagados
+      const heat = Math.max(0.15, Math.min(1, flow));
+      const core = Math.max(0, 1 - edge / (0.006 + 0.014 * heat));
+      const halo = Math.pow(Math.max(0, 1 - edge / 0.06), 2);
+      const hair = Math.max(0, 1 - Math.abs(Math.sin(11 * x + 3 * Math.sin(9 * y)) + Math.sin(12 * z + 3 * Math.sin(8 * x))) / 0.09) * (halo > 0 || pit > 0 ? 0.3 : 0.7);
+      const mott = Math.sin(31 * x + 7 * y) * Math.sin(29 * y - 13 * z) * Math.sin(37 * z + 11 * x);
+      let base = 28 * p.tone + 16 * mott + (Math.random() - 0.5) * 16 + 20 * Math.max(0, 1 - Math.abs(edge - 0.05) / 0.022) - 90 * pit;
+      base *= (1 - core) * (1 - 0.6 * halo) * (1 - 0.5 * hair);
+      const o = (py * W + px) * 4;
+      cd.data[o] = base + 5; cd.data[o + 1] = base + 2; cd.data[o + 2] = base; cd.data[o + 3] = 255;
+      const lit = core * heat;
+      ed.data[o] = 255 * lit + 70 * halo * heat + 55 * hair * heat * heat;
+      ed.data[o + 1] = 170 * lit * lit + 9 * halo * heat;
+      ed.data[o + 2] = 50 * lit * lit * lit;
+      ed.data[o + 3] = 255;
+    }
+  }
+  cx.putImageData(cd, 0, 0); ex.putImageData(ed, 0, 0);
+  const mk = (c) => { const t = new T.CanvasTexture(c); t.wrapS = T.RepeatWrapping; t.anisotropy = 4; return t; };
+  return { geo: g, map: mk(cC), emissive: mk(eC) };
+}
+const rockPool = [];
+for (let i = 0; i < 5; i++) { const r = makeVolcanicRock(); rockPool.push(r); rockGeos.push(r.geo); }
+function makeRockMat(lava, small, geo) {
+  const t = rockPool[Math.max(0, rockGeos.indexOf(geo))];
+  const heat = (lava ? ctx.rnd(1.15, 1.4) : ctx.rnd(0.85, 1.1)) * (small ? 0.8 : 1);
+  return new T.MeshStandardMaterial({
+    map: t.map, color: 0xffffff,
+    roughness: 0.68, metalness: 0.18, flatShading: true,
+    emissive: new T.Color(0xffffff), emissiveMap: t.emissive, emissiveIntensity: heat,
+  });
+}
+function randomTangent(dir) {
+  const t = new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1));
+  t.addScaledVector(dir, -t.dot(dir));
+  if (t.lengthSq() < 0.02) t.set(dir.z, 0.1, -dir.x);
+  t.addScaledVector(dir, -t.dot(dir));
+  return t.normalize();
+}
+function randomDirAwayFromShip(minAng) {
+  const d = new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1));
+  if (d.lengthSq() < 0.05) d.set(1, 0, 0);
+  d.normalize();
+  for (let tries = 0; tries < 8; tries++) {
+    if (Math.acos(ctx.clamp(d.dot(ctx.shipState.dir), -1, 1)) > minAng) break;
+    d.set(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize();
+  }
+  return d;
+}
+function randomUnitDir() {
+  const d = new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1));
+  if (d.lengthSq() < 0.05) d.set(1, 0, 0);
+  return d.normalize();
+}
+// ponto da casca à frente da nave (fora do campo de visão), para sempre haver alvo no caminho
+function dirAheadShip(minA, maxA) {
+  const base = ctx.shipState.dir;
+  const t = randomTangent(base);
+  const a = ctx.rnd(minA === undefined ? 0.5 : minA, maxA === undefined ? 1.1 : maxA);
+  return new T.Vector3().copy(base).multiplyScalar(Math.cos(a)).addScaledVector(t, Math.sin(a)).normalize();
+}
+
+// ponto da casca atrás do buraco negro (lado oposto à nave), onde os asteroides surgem
+function dirBehindHole(spread) {
+  const base = ctx._v3a.copy(ctx.shipState.dir).negate();
+  const t = randomTangent(base);
+  const a = ctx.rnd(0, spread === undefined ? 0.95 : spread);
+  return new T.Vector3().copy(base).multiplyScalar(Math.cos(a)).addScaledVector(t, Math.sin(a)).normalize();
+}
+
+const ORBIT_SPAWN = false;   // geração na casca da nave desligada por enquanto (true religa)
+function spawnAsteroid(anywhere, opts) {
+  if (!ORBIT_SPAWN && !(opts && opts.shell !== undefined)) return null;
+  if (asteroids.length >= AST_MAX) return null;
+  opts = opts || {};
+  const Rs = ctx.shellR();
+  let tier = opts.tier;
+  if (!tier) { const q = Math.random(); tier = q < 0.22 ? 'big' : q < 0.55 ? 'med' : 'small'; }
+  const T0 = AST_TIERS[tier];
+  const shell = opts.shell !== undefined ? opts.shell
+    : (() => { const q = Math.random(); return AST_SHELLS[0]; })();
+  const radius = T0.r * (opts.scale || ctx.rnd(0.93, 1.07)) * ctx.view.obj * ctx.wscale();   // tamanho normal na casca (os limites encolhem via limitSizeF)
+  const dir = opts.dir ? opts.dir.clone().normalize()
+    : (anywhere ? randomDirAwayFromShip((radius + 2.0) / Rs) : dirBehindHole(0.6));
+  let velT = opts.velT ? opts.velT.clone() : randomTangent(dir);
+  velT.addScaledVector(dir, -velT.dot(dir));
+  if (velT.lengthSq() < 1e-6) velT = randomTangent(dir);
+  velT.normalize();
+  const hp = T0.hp;
+  const geo = rockGeos[(Math.random() * rockGeos.length) | 0];
+  const lava = Math.random() < 0.22;
+  const mat = makeRockMat(lava, false, geo);
+  const mesh = new T.Mesh(geo, mat);
+  mesh.scale.setScalar(0.01);
+  mesh.position.copy(dir).multiplyScalar(Rs * shell);
+  ctx.scene.add(mesh);
+  const w = opts.w !== undefined ? opts.w : (Math.random() < 0.5 ? 1 : -1) * ctx.rnd(0.22, 0.46); // rad/s com sinal
+  asteroids.push({
+    mesh, mat, radius, tier, shell, hp, maxHp: hp, dir, velT, w, vr: opts.vr !== undefined ? opts.vr : 0,
+    born: opts.born !== undefined ? opts.born : ctx.state.time,
+    bound: !!opts.bound, home: shell,       // preso: fica na casca em que nasceu até levar uma colisão
+    axis: new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize(),
+    spin: ctx.rnd(-1.4, 1.4), flash: 0, lava, grow: 0, bumpT: -9,
+    baseEmissive: mat.emissiveIntensity, baseColor: mat.color.clone(),
+  });
+  return asteroids[asteroids.length - 1];
+}
+
+// grande -> 2 médios + 2 pequenos; médio -> 3 pequenos; pedaços desiguais, em leque na direção da batida
+function splitAsteroid(dir0, vel0, rad0, kids, shell, vr, w0, hitDir) {
+  const Rs = ctx.shellR();
+  const fwd = hitDir ? hitDir.clone() : randomTangent(dir0);
+  fwd.addScaledVector(dir0, -fwd.dot(dir0));
+  if (fwd.lengthSq() < 1e-6) fwd.copy(randomTangent(dir0));
+  fwd.normalize();
+  const side = new T.Vector3().crossVectors(dir0, fwd).normalize();
+  const off = Math.min(0.9, rad0 * 0.8) / Rs;
+  // ordem no leque: os maiores saem pelo meio, os menores pelas beiradas
+  const slots = kids.length === 4 ? [-0.6, 0.6, -1.7, 1.7] : [0, -1.4, 1.4];
+  for (let k = 0; k < kids.length; k++) {
+    const ang = slots[k] + ctx.rnd(-0.3, 0.3);
+    const push = fwd.clone().multiplyScalar(Math.cos(ang)).addScaledVector(side, Math.sin(ang));
+    const nd = dir0.clone().multiplyScalar(Math.cos(off)).addScaledVector(push, Math.sin(off)).normalize();
+    const kick = ctx.rnd(0.2, 0.38) * (kids[k] === 'small' ? 1.45 : 1);   // caco leve voa mais
+    const v = vel0.clone().multiplyScalar(w0).addScaledVector(push, kick);
+    const speed = v.length();
+    const child = spawnAsteroid(false, { tier: kids[k], dir: nd, velT: v, w: Math.min(1.2, speed),
+      scale: ctx.rnd(0.75, 1.2), born: ctx.state.time - 0.55, shell, vr: (vr || 0) + ctx.rnd(-0.1, 0.1) });
+    if (!child) continue;
+    child.dmgT = ctx.state.time;
+    child.spin = (Math.random() < 0.5 ? -1 : 1) * ctx.rnd(1.2, 3);
+    const px = nd.x * Rs, py = nd.y * Rs, pz = nd.z * Rs;
+    for (let q = 0; q < 5; q++) emitParticle(px, py, pz, ctx.rnd(-3.5, 3.5), ctx.rnd(-2, 4), ctx.rnd(-3.5, 3.5), ctx.rnd(0.18, 0.45), ctx.rnd(0.6, 1.3), 1.0, ctx.rnd(0.55, 0.9), 0.45, 0.15, 1.2);
+  }
+}
+/* ---------- asteroides presos às cascas dos níveis ---------- */
+const boundQuota = (i) => 6;                            // 8 na casca mais baixa até 16 na mais alta (108 no total)
+function spawnBound(i, born, anywhere) {
+  const k = LEVEL_SHELLS[i];
+  // giro dividido pelo raio: a velocidade em linha é a mesma em qualquer nível (lá fora não disparam)
+  const w = (Math.random() < 0.5 ? 1 : -1) * ctx.rnd(0.22, 0.46) / k;
+  const q = Math.random(), tier = q < 0.22 ? 'big' : q < 0.55 ? 'med' : 'small';
+  const rad = AST_TIERS[tier].r * ctx.view.obj * ctx.wscale();
+  const dir = anywhere ? dirRandom(k, rad) : dirHidden(k, rad);   // antes da partida: qualquer ponto; na reposição: escondido
+  return dir && spawnAsteroid(true, { dir, tier, shell: k, w, bound: true, born });
+}
+// ponto aleatório da casca k, sem cair em cima de outro nem no lugar onde a nave vai chegar
+function dirRandom(k, rad) {
+  const Rs = ctx.shellR(), chegada = ctx._d0.clone().multiplyScalar(Rs * START_SHELL);
+  for (let n = 0; n < 24; n++) {
+    const dir = randomUnitDir(), P = dir.clone().multiplyScalar(k * Rs);
+    if (P.distanceTo(chegada) > 8 && asteroids.every((o) => o.mesh.position.distanceTo(P) > rad + o.radius + 0.3)) return dir;
+  }
+  return null;
+}
+// ponto da casca k escondido da nave pelo buraco negro: sorteado dentro do cone de sombra, do outro lado dele
+const _hs = new T.Vector3(), _hu = new T.Vector3();
+function dirHidden(k, rad) {
+  const Rs = ctx.shellR(), S = _hs.copy(ctx.shipState.dir).multiplyScalar(ctx.shipState.alt * Rs), d = S.length();
+  const half = Math.asin(ctx.clamp((ctx.R_FIXO * ctx.view.ns - rad) / d, 0, 0.99));      // tamanho fixo do buraco negro (na abertura ele ainda está crescendo)
+  const axis = S.clone().negate().normalize();
+  for (let n = 0; n < 24; n++) {
+    const a = Math.acos(1 - Math.random() * (1 - Math.cos(half)));            // uniforme dentro do cone
+    _hu.copy(axis).multiplyScalar(Math.cos(a)).addScaledVector(randomTangent(axis), Math.sin(a));
+    const b = S.dot(_hu), t = -b + Math.sqrt(b * b - d * d + k * k * Rs * Rs); // onde a linha de visão cruza a casca
+    const P = S.clone().addScaledVector(_hu, t);
+    // não nasce em cima de outro (bateria na hora e já sairia da casca)
+    if (asteroids.every((o) => o.mesh.position.distanceTo(P) > rad + o.radius + 0.3)) return P.normalize();
+  }
+  return null;                                                                 // sem vaga agora: tenta na próxima reposição
+}
+// colisão: solta da casca e dá um impulso para fora ou para dentro
+function unbind(a, sign) {
+  if (!a.bound) return;
+  a.bound = false;
+  a.vr = ctx.clamp(a.vr + (sign || (Math.random() < 0.5 ? -1 : 1)) * ctx.rnd(0.06, 0.12), -0.5, 0.5);
+}
+// repõe, um por vez, o que cada casca perdeu
+let boundT = 0;
+function refillShells(dt) {
+  if (ctx.state.noAst || (boundT -= dt) > 0) return;
+  boundT = 0.6;
+  const n = LEVEL_SHELLS.map(() => 0);
+  for (const a of asteroids) if (a.bound) n[LEVEL_SHELLS.indexOf(a.home)]++;
+  let worst = -1, miss = 0;
+  n.forEach((c, i) => { if (boundQuota(i) - c > miss) { miss = boundQuota(i) - c; worst = i; } });
+  if (worst >= 0) spawnBound(worst);
+}
+// toda pedra destruída na partida vale ponto, mesmo sem tiro (sem combo)
+function scoreRock(a) {
+  if (ctx.state.mode === 'playing' && a) ctx.addScore((AST_TIERS[a.tier] || AST_TIERS.med).score);
+}
+function removeAsteroid(i, withBoom) {
+  const a = asteroids[i];
+  const p = a.mesh.position;
+  if (withBoom) {
+    const cnt = bombing ? 6 : Math.round(18 + a.radius * 12);
+    for (let k = 0; k < cnt; k++) {
+      const th = ctx.rnd(TAU), ph = Math.acos(ctx.rnd(-1, 1)), sp = ctx.rnd(2, 13) * (0.6 + a.radius * 0.35);
+      const dx = Math.sin(ph) * Math.cos(th), dy = Math.cos(ph), dz = Math.sin(ph) * Math.sin(th);
+      const hot = Math.random() < 0.55;
+      emitParticle(p.x, p.y, p.z, dx * sp, dy * sp, dz * sp, ctx.rnd(0.5, 1.5), ctx.rnd(0.9, 2.6),
+        hot ? 1.0 : 0.9, hot ? ctx.rnd(0.35, 0.7) : 0.5, hot ? ctx.rnd(0.08, 0.35) : 0.42, 0.55, 1.1);
+    }
+    ctx.state.flash = Math.max(ctx.state.flash, 0.10 + a.radius * 0.03);
+    if (!bombing) { dustBurst(a); const v = a.velT.clone().multiplyScalar(a.w * ctx.astRate() * ctx.state.slow * a.shell * ctx.shellR());
+      puff(p, ctx.astRadius(a) * 1.6, v); }
+  }
+  ctx.scene.remove(a.mesh);
+  a.mat.dispose();
+  asteroids.splice(i, 1);
+}
+function clearAsteroids() {
+  for (let i = asteroids.length - 1; i >= 0; i--) removeAsteroid(i, false);
+}
+
+/* ---------- poeira: objeto solto na casca, sem dano, que só colide ---------- */
+const dust = [];
+const dustGeo = new T.IcosahedronGeometry(1, 0);
+const dustMat = new T.MeshStandardMaterial({
+  color: 0x8d8779, roughness: 1, metalness: 0, flatShading: true,
+  emissive: 0x141009, emissiveIntensity: 0.4,
+});
+function spawnDust(dirOpt, opts) {
+  if (!ORBIT_SPAWN && !dirOpt) return null;
+  if (dust.length >= DUST_MAX) return null;
+  opts = opts || {};
+  const Rs = ctx.shellR();
+  const radius = (opts.radius !== undefined ? opts.radius : ctx.rnd(0.028, 0.05)) * ctx.view.obj * ctx.wscale();    // fina, mas visível (antes era 0,07-0,16)
+  const dir = dirOpt ? dirOpt.clone().normalize() : randomDirAwayFromShip(0.55);
+  const shell = opts.shell !== undefined ? opts.shell : 1;
+  const mesh = new T.Mesh(dustGeo, dustMat);
+  mesh.position.copy(dir).multiplyScalar(Rs * shell);
+  mesh.scale.setScalar(radius * 0.01);
+  ctx.scene.add(mesh);
+  let velT = opts.velT ? opts.velT.clone() : randomTangent(dir);
+  velT.addScaledVector(dir, -velT.dot(dir));
+  if (velT.lengthSq() < 1e-6) velT = randomTangent(dir);
+  velT.normalize();
+  dust.push({
+    mesh, dir, velT, radius, shell, vr: opts.vr || (Math.random() < 0.5 ? -1 : 1) * ctx.rnd(0.09, 0.19), grow: 0,
+    born: opts.born !== undefined ? opts.born : ctx.state.time,
+    w: opts.w !== undefined ? opts.w : (Math.random() < 0.5 ? 1 : -1) * ctx.rnd(0.10, 0.34),
+    axis: new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize(), spin: ctx.rnd(-2.2, 2.2),
+  });
+  return dust[dust.length - 1];
+}
+// asteroide nascido das bordas: do buraco negro (sobe para fora) ou da casca-limite externa (desce para dentro)
+function spawnRadialAsteroid(fromHole) {
+  if (asteroids.length >= AST_MAX) return null;
+  const dir = randomUnitDir();
+  const shell = fromHole ? ctx.horizonFrac() + 0.03 : LIMIT_OUT - 0.03;
+  const vr = (fromHole ? 1 : -1) * ctx.rnd(0.13, 0.22);
+  return spawnAsteroid(true, { dir, shell, vr, born: ctx.state.time - 0.15 });
+}
+// o buraco negro engole (atHole) ou a casca-limite externa desfaz: some sem pontos e sem estilhaços grandes
+function consumeAsteroid(i, atHole) {
+  const a = asteroids[i];
+  const p = a.mesh.position;
+  if (atHole) ripple(p, a.tier === 'big' ? 1.3 : a.tier === 'med' ? 1.0 : 0.75);   // no buraco negro: só ondinhas
+  else for (let k = 0; k < 10; k++) {
+    const t = randomTangent(a.dir), sp = ctx.rnd(2, 6);
+    emitParticle(p.x, p.y, p.z, t.x * sp, t.y * sp, t.z * sp, ctx.rnd(0.2, 0.5), ctx.rnd(0.6, 1.2), 0.8, 0.72, 0.95, 0.15, 1.0);
+  }
+  scoreRock(a);
+  removeAsteroid(i, false);
+}
+// poeira solta quando um asteroide é destruído: quanto maior a pedra, mais pedrinhas e maiores
+function dustBurst(a) {
+  const q = a.tier === 'big' ? 6 : a.tier === 'med' ? 4 : 2;
+  const rad = a.tier === 'big' ? ctx.rnd(0.050, 0.075) : a.tier === 'med' ? ctx.rnd(0.038, 0.060) : ctx.rnd(0.028, 0.048);
+  const base = a.dir, Rs = ctx.shellR();
+  const off = Math.min(0.55, (a.radius / Rs) * 1.6);
+  for (let k = 0; k < q; k++) {
+    if (dust.length >= DUST_MAX) break;
+    const t = randomTangent(base);
+    const ang = off * ctx.rnd(0.25, 1);
+    const d = new T.Vector3().copy(base).multiplyScalar(Math.cos(ang)).addScaledVector(t, Math.sin(ang)).normalize();
+    spawnDust(d, {
+      radius: rad * ctx.rnd(0.8, 1.15),
+      velT: randomTangent(d),
+      born: ctx.state.time - 0.3,
+      w: (a.w || 0.3) * ctx.rnd(0.55, 1.35),
+    });
+  }
+}
+function clearDust() {
+  for (let i = 0; i < dust.length; i++) ctx.scene.remove(dust[i].mesh);
+  dust.length = 0;
+}
+// as poeiras também batem umas nas outras: se empurram, espalham e trocam de direção (como os asteroides)
+function collideDust(Rs) {
+  for (let i = 0; i < dust.length; i++) {
+    const a = dust[i];
+    if ((a.grow || 0) < 0.4) continue;
+    const ra = ctx.dustContactR(a);
+    for (let j = i + 1; j < dust.length; j++) {
+      const b = dust[j];
+      if ((b.grow || 0) < 0.4) continue;
+      const dot = ctx.clamp(a.dir.dot(b.dir), -1, 1);
+      if (dot < 0.998) continue;
+      const rb = ctx.dustContactR(b);
+      const sum = ra + rb;
+      const ang = Math.acos(dot) * Rs;
+      const dz = (a.shell - b.shell) * Rs;
+      if (ang * ang + dz * dz >= sum * sum) continue;
+      _v1.set(0, 0, 0).addScaledVector(b.dir, 1).addScaledVector(a.dir, -dot);
+      if (_v1.lengthSq() < 1e-9) continue;
+      _v1.normalize();
+      const push = ((sum - ang) / Rs) * 0.5;
+      a.dir.addScaledVector(_v1, -push).normalize();
+      b.dir.addScaledVector(_v1, push).normalize();
+      const va = a.velT.dot(_v1), vb = b.velT.dot(_v1);
+      if (va - vb > 0.001) {
+        const dv = (va - vb) * 0.9;
+        a.velT.addScaledVector(_v1, -dv);
+        b.velT.addScaledVector(_v1, dv);
+        a.velT.addScaledVector(a.dir, -a.velT.dot(a.dir)).normalize();
+        b.velT.addScaledVector(b.dir, -b.velT.dot(b.dir)).normalize();
+        a.w += 0.02; b.w -= 0.02;                      // giro lateral: espalha o bolo de poeira
+      }
+    }
+  }
+}
+
+function updateDust(dt) {
+  const Rs = ctx.shellR();
+  const spd = ctx.astRate() * ctx.state.slow * 1.15;
+  for (let i = dust.length - 1; i >= 0; i--) {
+    const d = dust[i];
+    if (d.vr) d.shell += d.vr * dt;                        // poeira nascida dos limites: viaja radialmente
+    const th = d.w * spd * dt * 1.7;
+    const cs = Math.cos(th), sn = Math.sin(th);
+    const nd = _v1.copy(d.dir).multiplyScalar(cs).addScaledVector(d.velT, sn);
+    const nt = _pv.copy(d.dir).multiplyScalar(-sn).addScaledVector(d.velT, cs);
+    d.dir.copy(nd).normalize();
+    d.velT.copy(nt).addScaledVector(d.dir, -nt.dot(d.dir)).normalize();
+    const grow = ctx.clamp((ctx.state.time - d.born) / 0.9, 0, 1);
+    d.grow = grow;
+    const dR = d.radius * grow * ctx.limitSizeF(d.shell, d.radius);
+    const rWorld = d.shell * Rs;
+    if (grow > 0.5 && (rWorld - dR <= ctx.state.R * ctx.view.ns || rWorld + dR >= LIMIT_OUT * Rs)) {
+      // tocou o buraco negro ou a casca-limite externa: some (engolida / quebrada)
+      if (rWorld - dR <= ctx.state.R * ctx.view.ns) ripple(d.mesh.position, 0.3);
+      ctx.scene.remove(d.mesh); dust.splice(i, 1); continue;
+    }
+    for (let j = 0; j < asteroids.length; j++) {
+      const a = asteroids[j];
+      if (a.grow < 0.4) continue;
+      const dot = ctx.clamp(a.dir.dot(d.dir), -1, 1);
+      if (dot < 0.97) continue;
+      const ang = Math.acos(dot) * Rs;
+      const rr = ctx.astRadius(a) + ctx.dustContactR(d);
+      if (Math.abs(a.shell - d.shell) * Rs > rr) continue;
+      if (ang >= rr) continue;
+      _v2.copy(d.dir).addScaledVector(a.dir, -dot);
+      if (_v2.lengthSq() < 1e-9) break;
+      _v2.normalize();
+      d.dir.addScaledVector(_v2, (rr - ang) / Rs).normalize();
+      // quica na pedra: reflete o rumo para longe dela e dá um giro lateral (muda de direção de verdade)
+      const vn = d.velT.dot(_v2);
+      d.velT.addScaledVector(_v2, -2 * Math.min(0, vn) + 0.18);
+      d.velT.addScaledVector(d.dir, -d.velT.dot(d.dir)).normalize();
+      d.w += ctx.rnd(-0.02, 0.02);
+      break;
+    }
+    d.mesh.position.copy(d.dir).multiplyScalar(Rs * d.shell);
+    d.mesh.scale.setScalar(dR);
+    d.mesh.rotateOnAxis(d.axis, d.spin * dt);
+  }
+  collideDust(Rs);
+  if (dust.length < 70 && Math.random() < dt * 1.0) spawnDust();   // teto mais baixo: menos poeira parada na órbita
+  // poeira nascendo da borda externa: da casca-limite, descendo para dentro
+  if (ctx.state.mode === 'playing') {
+    ctx.state.limDustT = (ctx.state.limDustT === undefined ? ctx.rnd(0.5, 1.0) : ctx.state.limDustT) - dt;
+    if (ctx.state.limDustT <= 0) {
+      ctx.state.limDustT = ctx.rnd(0.55, 1.10);
+      spawnDust(randomUnitDir(), { shell: LIMIT_OUT - 0.015, vr: -ctx.rnd(0.09, 0.16), born: ctx.state.time - 0.2 });
+    }
+  }
+}
+
+// sem pedras falsas de cenário (a lista fica vazia)
+const decor = [];
+function updateDecor(dt) {
+  const Rs = ctx.shellR();
+  const sz = ctx.view.obj;
+  const RwH = ctx.state.R * ctx.view.ns;                        // raio do horizonte: os de baixo acompanham o crescimento
+  const innerBot = RwH * 1.18, innerTop = Rs * 0.93;
+  for (let i = 0; i < decor.length; i++) {
+    const d = decor[i];
+    const th = d.w * ctx.slowF(d.mesh.position) * dt * 0.7 * (0.4 + ctx.state.speedMul * 0.6);
+    const cs = Math.cos(th), sn = Math.sin(th);
+    const nd = _v1.copy(d.dir).multiplyScalar(cs).addScaledVector(d.velT, sn);
+    const nt = _pv.copy(d.dir).multiplyScalar(-sn).addScaledVector(d.velT, cs);
+    d.dir.copy(nd); d.velT.copy(nt);
+    const rNow = d.inner ? innerBot + (innerTop - innerBot) * d.k : Rs * d.k;
+    d.mesh.position.copy(d.dir).multiplyScalar(rNow);
+    d.mesh.scale.setScalar(d.radius * sz * ctx.wscale() * ctx.shellSizeF(rNow / Rs));
+    d.mesh.rotateOnAxis(d.axis, d.spin * dt);
+  }
+}
+
+/* ======================================================================
+   PROJÉTEIS
+   ====================================================================== */
+/* tiro laser: raio de plasma de ponta acesa e cauda longa com estrias elétricas (como a referência) */
+function makeLaserBoltTex() {
+  const W = 512, H = 128;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const img = x.createImageData(W, H);
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      const u = px / (W - 1);
+      const v = (py - H / 2) / (H / 2);
+      const env = u < 0.065 ? Math.pow(u / 0.065, 0.7) : Math.pow(1 - (u - 0.065) / 0.935, 2.8);
+      const halfW = Math.max(0.012, 0.24 * Math.pow(env, 0.95));
+      const d = Math.abs(v) / halfW;
+      const streak = 0.55 + 0.45 * Math.sin(u * 46 + Math.sin(u * 17 + v * 3.0) * 2.6 + v * 4.0);
+      const wisp = Math.pow(0.5 + 0.5 * Math.sin(u * 21 + Math.sin(u * 8 + v * 5.0) * 3.2 + v * 9.0), 3.0);
+      const core = Math.exp(-d * d * 5.2);
+      const halo = Math.exp(-d * d * 1.6);
+      let I = core * (0.80 + 0.20 * streak) * env + halo * (0.26 + 0.20 * wisp) * (0.55 + 0.45 * streak) * env;
+      I = Math.min(1, I);
+      const val = 255 * Math.pow(I, 1.1);
+      const o = (py * W + px) * 4;
+      img.data[o] = val; img.data[o + 1] = val; img.data[o + 2] = val; img.data[o + 3] = 255;
+    }
+  }
+  x.putImageData(img, 0, 0);
+  const t = new T.CanvasTexture(c); t.needsUpdate = true;
+  return t;
+}
+const laserTex = makeLaserBoltTex();
+// dois planos cruzados ao longo do eixo do voo (z): o raio aparece de qualquer ângulo
+const bulletGeo = (() => {
+  const w = 0.085, zF = 0.36, zB = -0.52;
+  const p = [], uv = [];
+  const quad = (ax, ay) => {
+    const A = [-ax, -ay, zF], B = [ax, ay, zF], C = [ax, ay, zB], D = [-ax, -ay, zB];
+    p.push(...A, ...B, ...C, ...A, ...C, ...D);
+    uv.push(0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0);
+  };
+  quad(w, 0);   // face no plano XZ
+  quad(0, w);   // face no plano YZ
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(p), 3));
+  g.setAttribute('uv', new T.BufferAttribute(new Float32Array(uv), 2));
+  g.computeBoundingSphere();
+  return g;
+})();
+const bulletMat = new T.MeshBasicMaterial({ map: laserTex, color: 0xa8f0ff, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+// brilho de cabeça (sprite sempre de frente): o raio continua visível quando voa no eixo da câmera
+function boltGlow(m, color) {
+  const sp = new T.Sprite(new T.SpriteMaterial({ map: ctx.glowTex, color: color, transparent: true, opacity: 0.5, blending: T.AdditiveBlending, depthWrite: false }));
+  sp.position.set(0, 0, 0.20);
+  sp.scale.setScalar(0.30);
+  m.add(sp);
+  return sp;
+}
+const bullets = [];
+for (let i = 0; i < BULLET_MAX; i++) {
+  const m = new T.Mesh(bulletGeo, bulletMat);
+  m.visible = false;
+  boltGlow(m, 0xa8f0ff);
+  ctx.scene.add(m);
+  bullets.push({ mesh: m, pos: new T.Vector3(), vel: new T.Vector3(), range: 0, dir: new T.Vector3(1, 0, 0), velT: new T.Vector3(0, 0, 1), life: 0, alive: false });
+}
+let bulletCursor = 0;
+
+// tiros da nave inimiga (chefe do nível 5): visíveis em vermelho e percorrem a casca pela geodésica
+const bossBulletMat = new T.MeshBasicMaterial({ map: laserTex, color: 0xff5a48, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+const bossSeekerMat = new T.MeshBasicMaterial({ map: laserTex, color: 0xffb347, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });   // tiro teleguiado: laranja
+const bossBullets = [];
+for (let i = 0; i < BOSS_BULLET_MAX; i++) {
+  const m = new T.Mesh(bulletGeo, bossBulletMat);
+  m.visible = false;
+  boltGlow(m, 0xff5a48);
+  ctx.scene.add(m);
+  bossBullets.push({ mesh: m, pos: new T.Vector3(), vel: new T.Vector3(), range: 0, dir: new T.Vector3(1, 0, 0), velT: new T.Vector3(0, 0, 1), life: 0, alive: false,
+    homing: false, speed: 0.25, turn: 0, dmg: 14 });
+}
+let bossBulletCursor = 0;
+const boltW = () => ctx.SPD_MAX * ctx.speedF(ctx.state.R) * BOLT_RATIO;   // velocidade do tiro sobre a casca (rad/s) — a mesma para os dois canhões, acompanhando a órbita
+const missileSpeed = () => ctx.SPD_MAX * ctx.speedF(ctx.state.R) * MISSILE_RATIO * ctx.shellR();   // u/s
+const missiles = [];
+let missileCursor = 0;
+(function buildMissiles() {
+  // modelo conforme a prancha de conceito: casco em cunha grafite, faixas de luz ciano,
+  // nariz afilado facetado, quatro aletas em X com bordos acesos e propulsor de anéis ciano
+  const mHull = new T.MeshStandardMaterial({ color: 0x333d48, metalness: 0.55, roughness: 0.45, emissive: 0x0a1218, emissiveIntensity: 0.5, flatShading: true, side: T.DoubleSide });
+  const mDark = new T.MeshStandardMaterial({ color: 0x1a2129, metalness: 0.5, roughness: 0.55, flatShading: true, side: T.DoubleSide });
+  const mGlow = new T.MeshStandardMaterial({ color: 0x0a343e, emissive: 0x27c4e8, emissiveIntensity: 1.7, roughness: 0.35, metalness: 0.1, side: T.DoubleSide });
+  const mFace = new T.MeshBasicMaterial({ color: 0xb6f8ff });
+  const mHullGeo = shipLoftGeo([
+    { z: 0.60, ring: [[0, 0.006], [0.007, 0.004], [0.013, 0.0], [0, -0.006]] },
+    { z: 0.46, ring: [[0, 0.024], [0.040, 0.018], [0.068, 0.0], [0, -0.024]] },
+    { z: 0.26, ring: [[0, 0.049], [0.088, 0.036], [0.146, 0.002], [0, -0.044]] },
+    { z: 0.02, ring: [[0, 0.074], [0.137, 0.053], [0.214, 0.006], [0, -0.062]] },
+    { z: -0.26, ring: [[0, 0.078], [0.140, 0.055], [0.212, 0.006], [0, -0.060]] },
+    { z: -0.50, ring: [[0, 0.058], [0.104, 0.040], [0.158, 0.004], [0, -0.046]] },
+    { z: -0.60, ring: [[0, 0.050], [0.086, 0.033], [0.130, 0.002], [0, -0.040]] },
+  ]);
+  const finGeo = shipPlateGeo([[0.10, -0.10], [0.16, -0.12], [0.42, -0.45], [0.425, -0.57], [0.20, -0.43], [0.10, -0.30]], 0.020, 0.006);
+  const finEdgeGeo = shipPlateGeo([[0.115, -0.105], [0.42, -0.445], [0.437, -0.485], [0.132, -0.145]], 0.008, 0);
+  function missileModel() {
+    const g = new T.Group();
+    g.add(new T.Mesh(mHullGeo, mHull));
+    // detalhe dorsal
+    const spine = new T.Mesh(new T.BoxGeometry(0.075, 0.050, 0.30), mDark);
+    spine.position.set(0, 0.082, -0.06);
+    g.add(spine);
+    // faixas de luz ciano: dorso, chevron do nariz e laterais
+    const topStrip = new T.Mesh(new T.BoxGeometry(0.014, 0.008, 0.30), mGlow);
+    topStrip.position.set(0, 0.104, -0.06);
+    g.add(topStrip);
+    const noseChev = new T.Mesh(new T.BoxGeometry(0.010, 0.008, 0.19), mGlow);
+    noseChev.position.set(0, 0.048, 0.26);
+    noseChev.rotation.x = 0.34;
+    g.add(noseChev);
+    [-1, 1].forEach((sx) => {
+      const strip = new T.Mesh(new T.BoxGeometry(0.010, 0.012, 0.46), mGlow);
+      strip.position.set(sx * 0.198, 0.018, -0.08);
+      strip.rotation.z = sx * 0.16;
+      g.add(strip);
+    });
+    // quatro aletas em X, com o bordo de ataque aceso
+    [45, 135, 225, 315].forEach((deg) => {
+      const fin = new T.Group();
+      fin.rotation.z = deg * Math.PI / 180;
+      fin.add(new T.Mesh(finGeo, mDark));
+      fin.add(new T.Mesh(finEdgeGeo, mGlow));
+      g.add(fin);
+    });
+    // propulsor: bocal escuro com anéis ciano e núcleo aceso
+    const nozzle = new T.Mesh(new T.CylinderGeometry(0.115, 0.14, 0.09, 12), mDark);
+    nozzle.rotation.x = Math.PI / 2;
+    nozzle.position.set(0, 0, -0.60);
+    g.add(nozzle);
+    const ring1 = new T.Mesh(new T.TorusGeometry(0.100, 0.007, 4, 18), mGlow);
+    ring1.position.set(0, 0, -0.648);
+    g.add(ring1);
+    const ring2 = new T.Mesh(new T.TorusGeometry(0.058, 0.006, 4, 14), mGlow);
+    ring2.position.set(0, 0, -0.650);
+    g.add(ring2);
+    const core = new T.Mesh(new T.CircleGeometry(0.038, 12), mFace);
+    core.rotation.y = Math.PI;
+    core.position.set(0, 0, -0.652);
+    g.add(core);
+    const gm = new T.SpriteMaterial({ map: ctx.glowTex, color: 0x8fefff, transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false });
+    const gs = new T.Sprite(gm);
+    gs.position.set(0, 0, -0.72);
+    gs.scale.setScalar(0.85);
+    g.add(gs);
+    return g;
+  }
+  for (let i = 0; i < MISSILE_MAX; i++) {
+    const g = missileModel();
+    g.visible = false;
+    ctx.scene.add(g);
+    missiles.push({ obj: g, vel: new T.Vector3(0, 0, 1), target: null, life: 0, alive: false });
+  }
+})();
+
+
+/* ---------- marcações de área de contato dos objetos (botão no modo INFO) ---------- */
+const hitShells = [];
+const hitShellGeo = new T.SphereGeometry(1, 14, 9);
+const HIT_MAT = {
+  ast: new T.MeshBasicMaterial({ color: 0x74ffb2, wireframe: true, transparent: true, opacity: 0.55, depthWrite: false }),
+  dust: new T.MeshBasicMaterial({ color: 0xd7cf96, wireframe: true, transparent: true, opacity: 0.45, depthWrite: false }),
+  ship: new T.MeshBasicMaterial({ color: 0x66d9ff, wireframe: true, transparent: true, opacity: 0.8, depthWrite: false }),
+  boss: new T.MeshBasicMaterial({ color: 0xff7e5c, wireframe: true, transparent: true, opacity: 0.75, depthWrite: false }),
+  shot: new T.MeshBasicMaterial({ color: 0xffd166, wireframe: true, transparent: true, opacity: 0.6, depthWrite: false }),
+};
+let hitShellN = 0;
+function hitShellPut(pos, r, mat) {
+  if (!(r > 1e-4)) return;
+  let m = hitShells[hitShellN];
+  if (!m) {
+    m = new T.Mesh(hitShellGeo, mat);
+    m.frustumCulled = false;
+    m.renderOrder = 6;
+    ctx.scene.add(m);
+    hitShells[hitShellN] = m;
+  }
+  m.material = mat;
+  m.position.copy(pos);
+  m.scale.setScalar(r);
+  m.visible = true;
+  hitShellN++;
+}
+// desenha uma casca em volta de cada objeto com a área de contato que as colisões usam
+function updateHitShells() {
+  hitShellN = 0;
+  for (let i = 0; i < asteroids.length; i++) { const a = asteroids[i]; if (a.grow > 0.05) hitShellPut(a.mesh.position, ctx.astRadius(a), HIT_MAT.ast); }
+  for (let i = 0; i < dust.length; i++) { const d = dust[i]; hitShellPut(d.mesh.position, ctx.dustContactR(d), HIT_MAT.dust); }
+  if (ship.visible) hitShellPut(ship.position, ctx.shipHalf(), HIT_MAT.ship);
+  if (ctx.bossState.active && bossShip.visible) hitShellPut(bossShip.position, ctx.bossState.radius, HIT_MAT.boss);
+  for (let i = 0; i < BULLET_MAX; i++) { const b = bullets[i]; if (b.alive) hitShellPut(b.mesh.position, BULLET_HIT * ctx.wscale(), HIT_MAT.shot); }
+  for (let i = 0; i < BOSS_BULLET_MAX; i++) { const bb = bossBullets[i]; if (bb.alive) hitShellPut(bb.mesh.position, (bb.homing ? 0.55 * ctx.sk() + 0.16 * ctx.wscale() : 0.40 * ctx.sk() + 0.10 * ctx.wscale()), HIT_MAT.shot); }
+  for (let k = hitShellN; k < hitShells.length; k++) hitShells[k].visible = false;
+}
+function toggleHitShells() {
+  ctx.state.showHits = !ctx.state.showHits;
+  if (ctx.state.showHits) applyShellVisibility();
+  else for (let k = 0; k < hitShells.length; k++) hitShells[k].visible = false;
+  ctx.refreshDevToggles();
+  ctx.toast('ÁREAS DE CONTATO', ctx.state.showHits ? 'CASCAS DE COLISÃO VISÍVEIS' : 'MARCAÇÕES OCULTAS');
+}
+// mostra/oculta TODAS as cascas: a casca da nave (do jogo) e a casca-limite externa
+function applyShellVisibility() {
+  const v = !ctx.state.hideShells;
+  shellMesh.visible = v; shellWire.visible = v;
+  limitMesh.visible = v; limitWire.visible = v;
+  holeShellWire.visible = v;
+  for (let i = 0; i < astShellWires.length; i++) astShellWires[i].visible = v;
+}
+
+function clearBoss() {
+  ctx.bossState.active = false;
+  ctx.bossState.spawned = false;
+  ctx.bossState.hp = 0;
+  ctx.bossState.grow = 0;
+  ctx.bossState.flash = 0;
+  ctx.bossState.bumpCD = 0;
+  ctx.bossState.invuln = 0;
+  ctx.resetBossAI();
+  bossShip.visible = false;
+  for (let i = 0; i < BOSS_BULLET_MAX; i++) {
+    bossBullets[i].alive = false;
+    bossBullets[i].mesh.visible = false;
+  }
+  if (ctx.ui.bossHud) ctx.ui.bossHud.classList.add('hidden');
+  if (typeof ctx.refreshDevToggles === 'function') ctx.refreshDevToggles();
+}
+
+function spawnBoss() {
+  if (ctx.bossState.spawned) return;
+  ctx.bossState.spawned = true;
+  ctx.bossState.active = true;
+  ctx.bossState.hp = BOSS_HP_MAX;
+  ctx.bossState.maxHp = BOSS_HP_MAX;
+  ctx.bossState.grow = 1;
+  ctx.bossState.born = ctx.state.time;
+  ctx.bossState.flash = 0;
+  ctx.bossState.bumpCD = 0;
+  ctx.bossState.invuln = BOSS_SPAWN_INVULN;
+  ctx.bossState.bank = 0;
+  ctx.resetBossAI();
+  // nasce do outro lado, atrás do buraco negro (escondida atrás dele), já encarando a nave
+  ctx.bossState.dir.copy(dirBehindHole(0.32)).normalize();
+  const toPlayer = ctx._v3b.copy(ctx.shipState.dir).addScaledVector(ctx.bossState.dir, -ctx.shipState.dir.dot(ctx.bossState.dir));
+  if (toPlayer.lengthSq() < 1e-6) toPlayer.copy(randomTangent(ctx.bossState.dir));
+  else toPlayer.normalize();
+  ctx.bossState.head.copy(toPlayer);
+  ctx.bossState.face.copy(toPlayer);
+  const Rs = ctx.shellR();
+  bossShip.position.copy(ctx.bossState.dir).multiplyScalar(Rs);
+  _v1.copy(ctx.bossState.dir);
+  _v2.crossVectors(_v1, ctx.bossState.face).normalize();
+  ctx._v3a.copy(ctx.bossState.face);
+  ctx._mat.makeBasis(_v2, _v1, ctx._v3a);
+  bossShip.quaternion.setFromRotationMatrix(ctx._mat);
+  bossShip.visible = true;
+  if (ctx.ui.bossHud) {
+    ctx.ui.bossHud.classList.remove('hidden');
+    ctx.ui.bossBar.style.width = '100%';
+    ctx.ui.bossVal.textContent = '100%';
+  }
+  if (typeof ctx.refreshDevToggles === 'function') ctx.refreshDevToggles();
+}
+
+function hitBoss(dmg, hx, hy, hz) {
+  if (!ctx.bossState.active || ctx.state.god) return;
+  ctx.bossState.hp = Math.max(0, ctx.bossState.hp - dmg);
+  ctx.bossState.flash = 1;
+  ctx.bossState.hurtT = 1;
+  ctx.state.combo = Math.min(20, ctx.state.combo + 1);
+  ctx.state.comboT = 3.2;
+  for (let k = 0; k < 10; k++) {
+    emitParticle(hx, hy, hz, ctx.rnd(-6, 6), ctx.rnd(-4, 7), ctx.rnd(-6, 6), ctx.rnd(0.18, 0.48), ctx.rnd(0.7, 1.5), 1.0, ctx.rnd(0.25, 0.55), 0.25, 0.1, 1.8);
+  }
+  if (ctx.bossState.hp <= 0) {
+    ctx.bossState.active = false;
+    ctx.bossState.grow = 0;
+    bossShip.visible = false;
+    for (let i = 0; i < BOSS_BULLET_MAX; i++) {
+      bossBullets[i].alive = false;
+      bossBullets[i].mesh.visible = false;
+    }
+    if (ctx.ui.bossHud) ctx.ui.bossHud.classList.add('hidden');
+    if (typeof ctx.refreshDevToggles === 'function') ctx.refreshDevToggles();
+    const p = bossShip.position;
+    for (let k = 0; k < 95; k++) {
+      const th = ctx.rnd(TAU), ph = Math.acos(ctx.rnd(-1, 1)), sp = ctx.rnd(3, 18);
+      const dx = Math.sin(ph) * Math.cos(th), dy = Math.cos(ph), dz = Math.sin(ph) * Math.sin(th);
+      const hot = Math.random() < 0.65;
+      emitParticle(p.x, p.y, p.z, dx * sp, dy * sp, dz * sp, ctx.rnd(0.6, 1.7), ctx.rnd(1.1, 3.0),
+        1.0, hot ? ctx.rnd(0.2, 0.55) : 0.85, hot ? ctx.rnd(0.08, 0.25) : 0.5, 0.45, 1.1);
+    }
+    ctx.state.flash = 1.0;
+    ctx.state.shake = 1.2;
+    ctx.state.kills++;
+    ctx.addScore(25000);
+    Sound.bomb();
+    ctx.startVictoryDive();
+  } else {
+    Sound.pickup();
+  }
+}
+
+function fireBossBullet(homing) {
+  if (!ctx.bossState.active) return;
+  const b = bossBullets[bossBulletCursor];
+  bossBulletCursor = (bossBulletCursor + 1) % BOSS_BULLET_MAX;
+  if (b.alive) { b.alive = false; b.mesh.visible = false; }
+  const Rs = ctx.shellR();
+  const own = Math.abs(ctx.bossState.vel || 0) * Rs;
+  const szf0 = ctx.speedF(ctx.state.R);
+  const spd = (homing ? ctx.SPD_MAX * szf0 * BOSS_SEEKER_RATIO : boltW()) * Rs + own;
+  // mira em 3D, prevendo onde o jogador estará, com um pouco de erro
+  const tFly = Math.min(1.5, bossShip.position.distanceTo(ship.position) / spd);
+  const fwd = _pv.copy(ship.position).addScaledVector(ctx.shipState.velocity, tFly).sub(bossShip.position).normalize();
+  _v2.randomDirection().addScaledVector(fwd, -_v2.dot(fwd)).normalize();
+  const sa = homing ? ctx.rnd(0.20, 0.40) : ctx.rnd(0, 0.04);
+  fwd.multiplyScalar(Math.cos(sa)).addScaledVector(_v2, Math.sin(sa)).normalize();
+  b.homing = !!homing;
+  b.pos.copy(bossShip.position).addScaledVector(fwd, (homing ? 0.2 : 1.1) * ctx.sk());
+  b.vel.copy(fwd).multiplyScalar(spd);
+  b.range = (homing ? BOSS_SEEKER_REACH : BULLET_REACH) * Rs;
+  b.mesh.position.copy(b.pos); b.mesh.quaternion.setFromUnitVectors(_v1.set(0, 0, 1), fwd);
+  const szf = ctx.speedF(ctx.state.R);        // acompanha a velocidade orbital real do buraco negro
+  b.turn = homing ? ctx.SPD_MAX * szf * BOSS_SEEKER_TURN_RATIO : 0;
+  b.dmg = homing ? BOSS_SEEKER_DMG : BOSS_BULLET_DMG;
+  b.mesh.material = homing ? bossSeekerMat : bossBulletMat;
+  if (b.mesh.children[0]) b.mesh.children[0].material.color.setHex(homing ? 0xffb347 : 0xff5a48);
+  b.mesh.scale.setScalar((homing ? 1.55 : 1) * ctx.wscale());
+  b.alive = true; b.mesh.visible = true;
+  _v1.copy(b.pos);
+  if (homing) {
+    emitParticle(_v1.x, _v1.y, _v1.z, fwd.x * ctx.rnd(4, 8), fwd.y * ctx.rnd(4, 8), fwd.z * ctx.rnd(4, 8), ctx.rnd(0.16, 0.3), ctx.rnd(1.0, 1.8), 1.0, 0.62, 0.22, 0, 1.6);
+    Sound.missile();
+  } else {
+    emitParticle(_v1.x, _v1.y, _v1.z, fwd.x * ctx.rnd(3, 7), fwd.y * ctx.rnd(3, 7), fwd.z * ctx.rnd(3, 7), ctx.rnd(0.1, 0.22), ctx.rnd(0.8, 1.6), 1.0, 0.25, 0.25, 0, 2);
+    Sound.shoot(true);
+  }
+}
+
+// tiro teleguiado do chefe (recurso limitado): persegue a nave com curva limitada e combustível curto
+function fireBossSeeker() {
+  if (!ctx.bossState.active) return;
+  fireBossBullet(true);
+}
+
+function updateBoss(dt) {
+  const B = ctx.bossState;
+  if (!B.active) return;
+  B.invuln = Math.max(0, B.invuln - dt);
+  const Rs = ctx.shellR();
+  const sizeF = ctx.speedF(ctx.state.R);
+  B.radius = 1.05 * ctx.sk() * ctx.objSizeF(bossShip.position);                              // o tamanho do chefe acompanha o buraco negro
+
+  // relógios da IA
+  B.modeT += dt;
+  B.dashCD = Math.max(0, B.dashCD - dt);
+  B.evadeCD = Math.max(0, B.evadeCD - dt);
+  B.repairCD = Math.max(0, B.repairCD - dt);
+  B.seekerCD = Math.max(0, B.seekerCD - dt);
+  B.attackCD = Math.max(0, B.attackCD - dt);
+  B.hurtT = Math.max(0, B.hurtT - dt);
+  B.sideT -= dt;
+
+  // ---------- o que a IA enxerga do campo de batalha ----------
+  const dotPS = ctx.clamp(B.dir.dot(ctx.shipState.dir), -1, 1);
+  const angPS = Math.acos(dotPS);
+  // tangente no chefe apontando para a nave do jogador
+  const toP = ctx._bA.copy(ctx.shipState.dir).addScaledVector(B.dir, -dotPS);
+  if (toP.lengthSq() > 1e-6) toP.normalize(); else toP.copy(B.head);
+  // perpendicular a toP no plano tangente: é por aí que ele orbita você
+  const perp = ctx._bB.crossVectors(B.dir, toP);
+  if (perp.lengthSq() < 1e-8) perp.copy(B.head); else perp.normalize();
+  // mira de avanço: onde você vai estar quando o tiro chegar (o tiro voa a 2,2× a sua velocidade máxima)
+  const tFly = angPS / Math.max(0.05, boltW());
+  const aLead = ctx.clamp(ctx.shipState.vel * tFly, -0.8, 0.8);
+  ctx._bH.copy(ctx.shipState.dir).multiplyScalar(Math.cos(aLead)).addScaledVector(ctx.shipState.head, Math.sin(aLead));
+  const toAim = ctx._bI.copy(ctx._bH).addScaledVector(B.dir, -ctx._bH.dot(B.dir));
+  if (toAim.lengthSq() > 1e-6) toAim.normalize(); else toAim.copy(toP);
+
+  // o jogador está com o nariz apontado para o chefe e atirando?
+  let aimErr = Math.PI, firing = false, aimedAt = false;
+  if (ctx.state.mode === 'playing') {
+    ctx._bC.copy(B.dir).addScaledVector(ctx.shipState.dir, -dotPS);
+    if (ctx._bC.lengthSq() > 1e-6) { ctx._bC.normalize(); aimErr = Math.acos(ctx.clamp(ctx._bC.dot(ctx.shipState.face), -1, 1)); }
+    firing = !!(ctx.input.fire || ctx.input.burst || ctx.input.pointerFire || ctx.pad.fire);
+    aimedAt = firing && angPS < 1.95 && aimErr < 0.16;
+  }
+
+  // ---------- asteroides: antecipa o que vai cruzar o rumo (agora tudo voa rápido: passo curto de previsão) ----------
+  const avoid = ctx._bD.set(0, 0, 0);
+  let astDanger = 0;
+  const astSpd = ctx.astRate() * ctx.state.slow;
+  for (let i = 0; i < asteroids.length; i++) {
+    const a = asteroids[i];
+    if (a.grow < 0.35) continue;
+    const om = a.w * astSpd;
+    const dz = (a.shell - 1) * Rs;
+    const danger = ctx.astRadius(a) * 0.92 + 0.6 * ctx.sk() + 0.95 * ctx.wscale();   // com folga: começa a desviar antes
+    for (let k = 1; k <= 12; k++) {
+      const t = k * 0.10;
+      const x = om * t, cx = Math.cos(x), sx = Math.sin(x);
+      ctx._bE.copy(a.dir).multiplyScalar(cx).addScaledVector(a.velT, sx);
+      // onde o chefe estará se seguir o rumo atual
+      const bv = B.vel * t, cb = Math.cos(bv), sb = Math.sin(bv);
+      ctx._bF.copy(B.dir).multiplyScalar(cb).addScaledVector(B.head, sb).normalize();
+      const dot = ctx.clamp(ctx._bE.dot(ctx._bF), -1, 1);
+      const arc = Math.acos(dot) * Rs;
+      const d3 = Math.sqrt(arc * arc + dz * dz);
+      if (d3 < danger) {
+        const urg = (1 - d3 / danger) / t;
+        // direção, no plano tangente de agora, que afasta do asteroide
+        ctx._bE.addScaledVector(B.dir, -ctx._bE.dot(B.dir));
+        if (ctx._bE.lengthSq() > 1e-8) { ctx._bE.normalize(); avoid.addScaledVector(ctx._bE, -urg); }
+        astDanger = Math.max(astDanger, urg);
+      }
+    }
+  }
+
+  // ---------- decide o que fazer (máquina de estados própria) ----------
+  const hullFrac = B.hp / Math.max(1, B.maxHp);
+  const desire = ctx._bG;
+  let speedFrac = 0.55;
+  let nitroWant = false;
+  let allowFire = false;     // o canhão só atira quando o nariz está de fato apontado
+
+  if (B.mode === 'retreat') {
+    // FUGA / reparo: casco baixo — escapa pelo flanco, nitro se o jogador cola, e vai se consertando
+    desire.copy(toP).multiplyScalar(-1).addScaledVector(perp, B.strafeSide * 0.6).normalize();
+    speedFrac = 1.0;
+    nitroWant = B.nitro > 0.2 && !B.nitroLock && (angPS < 0.45 || B.hurtT > 0.5);
+    if (B.hp < BOSS_REPAIR_TO) {
+      B.hp = Math.min(BOSS_REPAIR_TO, B.hp + BOSS_REPAIR_RATE * dt);
+      if (Math.random() < dt * 9) {
+        const p = bossShip.position;
+        emitParticle(p.x + ctx.rnd(-0.6, 0.6), p.y + ctx.rnd(-0.4, 0.6), p.z + ctx.rnd(-0.6, 0.6), ctx.rnd(-1, 1), ctx.rnd(0.4, 1.5), ctx.rnd(-1, 1),
+          ctx.rnd(0.3, 0.6), ctx.rnd(0.5, 1.1), 0.45, 0.95, 1.0, 0, 1.2);
+      }
+    }
+    if (B.hp >= BOSS_REPAIR_TO || B.modeT > 20) {
+      B.mode = 'orbit'; B.modeT = 0; B.sideT = ctx.rnd(4, 8);
+      B.orbitR = ctx.rnd(1.55, 1.9); B.attackCD = ctx.rnd(1.5, 3);
+    }
+  } else if (B.mode === 'dash') {
+    // INVESTIDA COM NITRO: corre reto para cima de você com o nitro, atira quando a linha confere e rompe o contato
+    desire.copy(toAim);
+    speedFrac = 1.0;
+    nitroWant = true;
+    allowFire = true;
+    B.dashT += dt;
+    if (angPS < 0.15 || B.dashT > 3.2) {
+      B.mode = 'evade'; B.modeT = 0; B.evadeT = 0.9; B.evadeCD = 6;
+      B.evadeVec.copy(perp).multiplyScalar(B.strafeSide);
+      B.dashCD = ctx.rnd(BOSS_DASH_CD_MIN, BOSS_DASH_CD_MAX);
+    }
+  } else if (B.mode === 'evade') {
+    // ESQUIVA: sai de lado da linha de tiro (um piparote de nitro no começo)
+    desire.copy(B.evadeVec);
+    if (angPS > 1.9) desire.addScaledVector(toP, 0.5);
+    else if (angPS < 0.28) desire.addScaledVector(toP, -0.4);
+    if (desire.lengthSq() > 1e-8) desire.normalize();
+    speedFrac = 0.85;
+    nitroWant = B.nitro > 0.12 && !B.nitroLock && B.modeT < 0.5;
+    if (B.modeT > B.evadeT) { B.mode = 'orbit'; B.modeT = 0; }
+  } else if (B.mode === 'attack') {
+    // PASSADA DE ATAQUE: vira o nariz para você (com a mira de avanço), voa em cima e atira em rajada enquanto a linha confere
+    desire.copy(toAim);
+    speedFrac = 1.0;
+    allowFire = true;
+    if (angPS < BOSS_MIN_FIRE_RANGE || B.modeT > 4.5) {
+      B.mode = 'evade'; B.modeT = 0; B.evadeT = ctx.rnd(0.7, 0.95); B.evadeCD = ctx.rnd(3, 5);
+      B.evadeVec.copy(perp).multiplyScalar(B.strafeSide);
+      B.attackCD = ctx.rnd(4.5, 8);
+    }
+  } else {
+    // CAÇA (longe) e ÓRBITA (perto): escolhe o próprio rumo
+    if (B.mode === 'hunt' && angPS < 1.7) { B.mode = 'orbit'; B.modeT = 0; B.orbitR = ctx.rnd(1.55, 1.9); B.attackCD = Math.min(B.attackCD, ctx.rnd(0.8, 2.2)); }
+    if (B.mode === 'orbit' && angPS > 2.3) { B.mode = 'hunt'; B.modeT = 0; }
+    if (B.sideT <= 0) { B.sideT = ctx.rnd(12, 22); if (Math.random() < 0.35) B.strafeSide = -B.strafeSide; }
+
+    if (B.mode === 'hunt') {
+      const lead = Math.min(4, angPS / Math.max(0.002, ctx.SPD_MAX * sizeF * BOSS_SPEED * 0.6));
+      const x = ctx.clamp(ctx.shipState.vel * lead, -0.6, 0.6);
+      ctx._bE.copy(ctx.shipState.dir).multiplyScalar(Math.cos(x)).addScaledVector(ctx.shipState.head, Math.sin(x));
+      ctx._bF.copy(ctx._bE).addScaledVector(B.dir, -ctx._bE.dot(B.dir));
+      if (ctx._bF.lengthSq() > 1e-6) desire.copy(ctx._bF).normalize(); else desire.copy(toP);
+      desire.addScaledVector(perp, B.strafeSide * 0.35).normalize();   // chega pelo flanco
+      speedFrac = 1.0;
+    } else {
+      // órbita: dá voltas em volta de você em círculo, de lado — com o nariz no rumo do voo
+      if (angPS < B.orbitR * 0.78) {
+        // colou demais: primeiro abre distância, depois volta a orbitar
+        desire.copy(toP).multiplyScalar(-1).addScaledVector(perp, B.strafeSide * 0.8);
+      } else {
+        const radial = ctx.clamp((angPS - B.orbitR) * 10.0, -1, 1);
+        desire.copy(toP).multiplyScalar(radial).addScaledVector(perp, B.strafeSide * 0.8);
+      }
+      if (desire.lengthSq() > 1e-8) desire.normalize();
+      speedFrac = 0.62;
+    }
+
+    // reações: desgaste, esquiva, passada de ataque, investida
+    if (B.hp <= BOSS_RETREAT_HULL && B.repairCD <= 0) {
+      B.mode = 'retreat'; B.modeT = 0; B.repairCD = BOSS_REPAIR_CD;
+      B.burst = 0; B.burstCD = 0.6;
+    } else if (B.evadeCD <= 0 && (aimedAt || B.hurtT > 0.85)) {
+      ctx._bE.crossVectors(ctx.shipState.dir, ctx.shipState.face);
+      const off = B.dir.dot(ctx._bE);
+      ctx._bF.copy(ctx._bE).addScaledVector(B.dir, -off);
+      if (ctx._bF.lengthSq() > 1e-5) {
+        ctx._bF.normalize();
+        const sg = Math.abs(off) > 0.02 ? (off > 0 ? 1 : -1) : (Math.random() < 0.5 ? 1 : -1);
+        B.evadeVec.copy(ctx._bF).multiplyScalar(sg);
+      } else {
+        B.evadeVec.copy(perp).multiplyScalar(Math.random() < 0.5 ? 1 : -1);
+      }
+      B.mode = 'evade'; B.modeT = 0; B.evadeT = ctx.rnd(0.7, 0.95); B.evadeCD = ctx.rnd(2.8, 4.8);
+      B.burst = 0;
+    } else if (B.mode === 'orbit' && B.attackCD <= 0 && angPS > 0.54) {
+      B.mode = 'attack'; B.modeT = 0;
+    } else if (B.mode === 'orbit' && B.dashCD <= 0 && B.nitro > 0.85 && !B.nitroLock &&
+               angPS > BOSS_MIN_FIRE_RANGE && angPS < 1.7 && astDanger < 0.4) {
+      B.mode = 'dash'; B.modeT = 0; B.dashT = 0;
+    }
+  }
+
+  // o desvio dos asteroides entra por cima de qualquer plano — mais leve na passada de ataque e na investida,
+  // senão a linha do nariz nunca fecha e o canhão não atira
+  if (avoid.lengthSq() > 1e-8) {
+    desire.addScaledVector(avoid, (B.mode === 'attack' || B.mode === 'dash') ? 0.12 : 1.35);
+    if (desire.lengthSq() > 1e-8) desire.normalize();
+  }
+  if (desire.lengthSq() < 1e-8) desire.copy(B.head);
+
+  // ---------- nitro próprio do chefe: carga, calor e travamento ----------
+  const nitroOK = nitroWant && !B.nitroLock && B.nitro > 0.001 && ctx.state.mode === 'playing';
+  if (B.nitroLock) {
+    B.nitroHeat = Math.max(0, B.nitroHeat - BOSS_NITRO_LOCK_COOL * dt);
+    if (B.nitroHeat <= BOSS_NITRO_RESUME) B.nitroLock = false;
+  }
+  if (nitroOK) {
+    B.nitro = Math.max(0, B.nitro - dt / BOSS_NITRO_TIME);
+    B.nitroHeat = Math.min(1, B.nitroHeat + BOSS_NITRO_HEAT * dt);
+    if (B.nitro <= 0.001) { B.nitro = 0; B.nitroHeat = 1; B.nitroLock = true; }
+  } else {
+    B.nitro = Math.min(1, B.nitro + dt / BOSS_NITRO_RECHARGE);
+    if (!B.nitroLock) B.nitroHeat = Math.max(0, B.nitroHeat - BOSS_NITRO_COOL * dt);
+  }
+  B.nitroOn = nitroOK;
+
+  // ---------- canhão do chefe: calor e superaquecimento ----------
+  B.gunHeat = Math.max(0, B.gunHeat - (B.gunLock ? BOSS_GUN_LOCK_COOL : BOSS_GUN_COOL) * dt);
+  if (B.gunLock && B.gunHeat <= BOSS_GUN_RESUME) B.gunLock = false;
+  B.burstCD = Math.max(0, B.burstCD - dt);
+
+  // ---------- rumo, velocidade e avanço pela geodésica ----------
+  const leftT = ctx._bC.crossVectors(B.dir, B.head);
+  if (leftT.lengthSq() < 1e-8) leftT.copy(perp); else leftT.normalize();
+  const sideErr = desire.dot(leftT);
+  const fwdAlign = desire.dot(B.head);
+  let steer = ctx.clamp(-sideErr * 2.6, -1, 1);
+  if (fwdAlign < 0) steer = Math.abs(sideErr) > 0.05 ? (sideErr > 0 ? -1 : 1) : (B.strafeSide > 0 ? 1 : -1);
+  const turnRate = BOSS_TURN * Math.pow(sizeF / ctx.SPD_REF3, 0.5);   // a mesma curva da sua nave
+  const dA = steer * turnRate * dt;
+  ctx._bE.copy(B.head).multiplyScalar(Math.cos(dA)).addScaledVector(leftT, -Math.sin(dA));
+  B.head.copy(ctx._bE);
+  B.head.addScaledVector(B.dir, -B.head.dot(B.dir)).normalize();
+
+  // desgaste: casco avariado tira um pouco da velocidade máxima (e o nitro passa por cima)
+  // trânsito: enquanto está longe (CAÇA, mais de ~57°), o chefe atravessa a casca 1,5× mais rápido para
+  // logo entrar na luta; de perto vale a velocidade de combate — as duas naves são iguais
+  const transit = B.mode === 'hunt' && angPS > BOSS_TRANSIT_R;
+  const bossMaxV = ctx.SPD_MAX * sizeF * BOSS_SPEED * (transit ? BOSS_TRANSIT_MUL : 1) * (1 - BOSS_HULL_DESGASTE * (1 - hullFrac));
+  const capV = bossMaxV * (B.nitroOn ? BOSS_NITRO_MUL : 1);
+  const targetV = Math.min(capV, bossMaxV * speedFrac);
+  B.vel = ctx.accelExp(B.vel, bossMaxV, targetV, dt, Math.max(0.5, sizeF / ctx.SPD_REF3));   // a mesma curva de aceleração da sua nave
+
+  const av = Math.abs(B.vel) * ctx.slowF(bossShip.position) * dt;
+  if (av > 1e-6) {
+    const cs = Math.cos(av), sn = Math.sin(av);
+    const nd = ctx._bE.copy(B.dir).multiplyScalar(cs).addScaledVector(B.head, sn);
+    const nh = ctx._bF.copy(B.dir).multiplyScalar(-sn).addScaledVector(B.head, cs);
+    B.dir.copy(nd).normalize();
+    B.head.copy(nh).addScaledVector(B.dir, -nh.dot(B.dir)).normalize();
+  }
+
+  // o nariz segue o rumo do voo, como o da sua nave (não vira o nariz para mirar)
+  ctx._bE.copy(B.head);
+  B.face.lerp(ctx._bE, 1 - Math.exp(-11 * dt));
+  B.face.addScaledVector(B.dir, -B.face.dot(B.dir));
+  if (B.face.lengthSq() < 1e-6) B.face.copy(B.head);
+  B.face.normalize();
+  B.bank = ctx.damp(B.bank, ctx.clamp(steer * 0.42, -0.45, 0.45), 6, dt);
+
+  // posição e orientação 3D na casca
+  B.alt = ctx.damp(B.alt || 1, ctx.shipState.alt, 1.2, dt);
+  bossShip.position.copy(B.dir).multiplyScalar(Rs * B.alt);
+  _v1.copy(B.dir);
+  _v2.crossVectors(_v1, B.face).normalize();
+  ctx._v3a.copy(B.face);
+  ctx._mat.makeBasis(_v2, _v1, ctx._v3a);
+  bossShip.quaternion.setFromRotationMatrix(ctx._mat);
+  bossShip.rotateZ(B.bank);
+  bossShip.visible = true;
+
+  // flash de dano no casco vermelho
+  if (B.flash > 0) {
+    B.flash = Math.max(0, B.flash - dt * 5);
+    if (bossHullMat) {
+      bossHullMat.emissiveIntensity = 1 + B.flash * 2.8;
+      bossHullMat.emissive.setRGB(0.23 + B.flash * 0.77, 0.02 + B.flash * 0.45, 0.03 + B.flash * 0.45);
+    }
+  }
+
+  // brilho e rastro vermelho dos motores (mais forte com o nitro)
+  bossEngineGlows.forEach((gl, i) => {
+    gl.scale.setScalar((1.45 + Math.sin(ctx.state.time * 32 + i * 2) * 0.18 + (B.nitroOn ? 0.75 : 0)) * (gl.userData.k || 1));
+  });
+  if (ctx.state.mode === 'playing') {
+    const fwd = _v2.set(0, 0, 1).applyQuaternion(bossShip.quaternion);
+    const rightV = ctx._v3a.set(1, 0, 0).applyQuaternion(bossShip.quaternion);
+    const shS = bossShip.scale.x;
+    for (let kk = 0; kk < 2; kk++) {
+      const side = kk === 0 ? -1 : 1;
+      const ex = bossShip.position.x - fwd.x * SHIP_TAIL * shS + rightV.x * side * SHIP_TAIL_X * shS;
+      const ey = bossShip.position.y - fwd.y * SHIP_TAIL * shS + rightV.y * side * SHIP_TAIL_X * shS;
+      const ez = bossShip.position.z - fwd.z * SHIP_TAIL * shS + rightV.z * side * SHIP_TAIL_X * shS;
+      const thr = B.nitroOn ? 1.9 : 1;
+      emitParticle(ex + ctx.rnd(-0.1, 0.1), ey + ctx.rnd(-0.1, 0.1), ez + ctx.rnd(-0.1, 0.1),
+        -fwd.x * ctx.rnd(2, 5) * thr + ctx.rnd(-0.7, 0.7), -fwd.y * ctx.rnd(2, 5) * thr + ctx.rnd(-0.5, 0.5), -fwd.z * ctx.rnd(2, 5) * thr + ctx.rnd(-0.7, 0.7),
+        ctx.rnd(0.25, 0.5), ctx.rnd(0.9, 1.5), 1.0, 0.22, B.nitroOn ? 0.45 : 0.22, 0, 2.2);
+    }
+    // casco muito avariado solta fumaça
+    if (hullFrac < 0.55 && Math.random() < dt * 10) {
+      const p = bossShip.position;
+      emitParticle(p.x + ctx.rnd(-0.5, 0.5), p.y + ctx.rnd(-0.3, 0.5), p.z + ctx.rnd(-0.5, 0.5), ctx.rnd(-0.8, 0.8), ctx.rnd(0.3, 1.2), ctx.rnd(-0.8, 0.8),
+        ctx.rnd(0.35, 0.7), ctx.rnd(0.6, 1.3), 0.28, 0.26, 0.26, 0, 1.0);
+    }
+
+    // ---------- disparo: o tiro sai pelo nariz, então só atira quando a linha do nariz confere ----------
+    const angNow = Math.acos(ctx.clamp(B.dir.dot(ctx.shipState.dir), -1, 1));
+    const faceErr = Math.acos(ctx.clamp(B.face.dot(toAim), -1, 1));   // erro contra a mira de avanço, não a sua posição de agora
+    // desvio lateral (em unidades da casca) do caminho do tiro até a mira
+    const missArc = Math.sin(angNow) * Math.sin(faceErr) * Rs;
+    const aligned = missArc < 0.95 * ctx.wscale() && angNow > BOSS_MIN_FIRE_RANGE && angNow < 1.85;
+    if (B.mode === 'evade' || B.mode === 'retreat') B.burst = 0;
+    if (!B.gunLock) {
+      if (B.burst > 0) {
+        if (B.burstCD <= 0 && aligned) {
+          fireBossBullet(false);
+          B.burst--;
+          B.burstCD = BOSS_BURST_GAP;
+          B.gunHeat = Math.min(1, B.gunHeat + BOSS_GUN_HEAT);
+          if (B.burst === 0) B.burstCD = ctx.rnd(1.3, 2.1);
+          if (B.gunHeat >= 1) { B.gunLock = true; B.burst = 0; }
+        }
+      } else if (allowFire && aligned && B.burstCD <= 0) {
+        B.burst = Math.round(ctx.rnd(BOSS_BURST_MIN, BOSS_BURST_MAX));
+        B.burstCD = 0;
+      }
+      // tiro teleguiado: laranja, sai pelo nariz e curva até você; curtinho e com munição limitada
+      if (B.seekerAmmo > 0 && B.seekerCD <= 0 && B.mode !== 'evade' && B.mode !== 'retreat' && angNow > BOSS_MIN_FIRE_RANGE && angNow < 1.5) {
+        fireBossSeeker();
+        B.seekerAmmo--;
+        B.seekerCD = BOSS_SEEKER_CD;
+      }
+    } else if (B.burst > 0) {
+      B.burst = 0;
+    }
+
+    // colisão direta casco a casco (o encostão da investida)
+    B.bumpCD = Math.max(0, B.bumpCD - dt);
+    const d3 = ship.position.distanceTo(bossShip.position);
+    if (d3 < (B.radius + ctx.shipHalf()) * 0.85 && B.bumpCD <= 0) {
+      B.bumpCD = 0.9;
+      damageShip(22, bossShip.position);
+    }
+  }
+}
+
+const _ea = new T.Vector3(), _eb = new T.Vector3(), _eq = new T.Quaternion(), _origin = new T.Vector3();
+function updateBossBullets(dt) {
+  const hole = ctx.state.R * ctx.view.ns;
+  for (let i = 0; i < BOSS_BULLET_MAX; i++) {
+    const b = bossBullets[i];
+    if (!b.alive) continue;
+    // teleguiado: curva em 3D na direção do jogador
+    if (b.homing && ctx.state.mode === 'playing') {
+      _ea.copy(ship.position).sub(b.pos).normalize();
+      _eb.copy(b.vel).normalize();
+      const ang = _eb.angleTo(_ea);
+      if (ang > 1e-4) {
+        _eq.identity().slerp(new T.Quaternion().setFromUnitVectors(_eb, _ea), Math.min(1, b.turn * dt / ang));
+        b.vel.applyQuaternion(_eq);
+      }
+    }
+    const d = _ea.copy(b.vel).multiplyScalar(dt * ctx.slowF(b.pos));
+    if (ctx.state.mode === 'playing') {
+      // trajeto do tiro visto a partir da nave (os dois se movem)
+      const rel = _eb.copy(b.pos).sub(ship.position).addScaledVector(ctx.shipState.velocity, dt);
+      _sr.copy(d).addScaledVector(ctx.shipState.velocity, -dt);
+      const reach = (b.homing ? 0.55 * ctx.sk() + 0.16 * ctx.wscale() : 0.40 * ctx.sk() + 0.10 * ctx.wscale());
+      if (segHit(rel, _sr, _origin, reach) >= 0) {
+        b.alive = false; b.mesh.visible = false;
+        const p = ship.position;
+        for (let k = 0; k < 8; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-5, 5), ctx.rnd(-3, 6), ctx.rnd(-5, 5), ctx.rnd(0.18, 0.45), ctx.rnd(0.7, 1.5), 1.0, 0.25, 0.25, 0.1, 2);
+        damageShip(b.dmg || BOSS_BULLET_DMG, b.mesh.position);
+        continue;
+      }
+    }
+    b.pos.add(d); b.mesh.position.copy(b.pos);
+    b.mesh.scale.setScalar((b.homing ? 1.55 : 1) * ctx.wscale() * ctx.objSizeF(b.mesh.position));
+    b.mesh.quaternion.setFromUnitVectors(_eb.set(0, 0, 1), _v1.copy(b.vel).normalize());
+    b.range -= d.length();
+    if (b.range <= 0 || b.pos.length() < hole) { if (b.pos.length() < hole) ripple(b.pos, 0.45); b.alive = false; b.mesh.visible = false; }
+  }
+}
+
+// campo inicial da partida: 6 à frente da largada (dois de cada tamanho) + 12 espalhados.
+// born no passado = já entram no tamanho final (sem efeito de aumento de tamanho)
+
+const _aimP = new T.Vector3(), _aimD = new T.Vector3();
+function fireBullet() {
+  const Rs = ctx.shellR(), s = ctx.shipState, k = ship.userData.drawS || SHIP_SCALE * ctx.view.obj * ctx.wscale();
+  const speed = boltW() * Rs + Math.max(0, s.velocity.dot(s.fwd));
+  _aimP.copy(ship.position).addScaledVector(s.fwd, BULLET_REACH * Rs);   // os tiros só se encontram no fim do alcance
+  if (s.lockT && s.lockFiring) _aimP.copy(ctx._lkAim);                              // no ataque automático, convergem no alvo
+  for (const side of [-1, 1]) {                                                // um tiro de cada asa
+    const b = bullets[bulletCursor];
+    bulletCursor = (bulletCursor + 1) % BULLET_MAX;
+    b.pos.set(1.45 * side, -0.16, 0.41).multiplyScalar(k).applyQuaternion(ship.quaternion).add(ship.position);   // boca do canhão
+    _aimD.copy(_aimP).sub(b.pos);
+    const reach = _aimD.length();                                              // somem exatamente no ponto de encontro
+    _aimD.divideScalar(reach);
+    b.vel.copy(_aimD).multiplyScalar(speed);
+    b.range = reach; b.alive = true; b.mesh.visible = true;
+    b.mesh.position.copy(b.pos); b.mesh.quaternion.copy(s.q);
+    emitParticle(b.pos.x, b.pos.y, b.pos.z, s.fwd.x * ctx.rnd(3, 7), s.fwd.y * ctx.rnd(3, 7), s.fwd.z * ctx.rnd(3, 7), ctx.rnd(0.1, 0.22), ctx.rnd(0.8, 1.6), 0.55, 0.95, 1.0, 0, 2);
+  }
+  Sound.shoot();
+}
+
+/* ---------- míssil teleguiado ---------- */
+function fireMissile() {
+  if (ctx.state.mode !== 'playing' || ctx.state.missileCD > 0) return;
+  ctx.state.missileCD = MISSILE_CD;
+  const lk = ctx.shipState.lockT || ctx.aimObj;
+  const tgt = lk ? { a: lk } : null;   // sem mira ativa, vai reto
+  const m = missiles[missileCursor];
+  missileCursor = (missileCursor + 1) % MISSILE_MAX;
+  m.alive = true; m.life = 9; m.target = tgt ? tgt.a : null;   // míssil lento: mais tempo de voo
+  m.obj.position.copy(ship.position).addScaledVector(ctx.shipState.fwd, 1.2 * ctx.sk()).addScaledVector(ctx.shipState.up, -0.35 * ctx.sk());
+  m.vel.copy(ctx.shipState.fwd).multiplyScalar(missileSpeed());
+  m.obj.visible = true;
+  m.obj.scale.setScalar(ship.scale.x * (SHIP_MODEL_LEN / 300) * (MISSILE_REAL_M / MISSILE_MODEL_LEN));
+  m.obj.lookAt(_v1.copy(m.obj.position).add(m.vel));
+  Sound.missile();
+  ctx.toast('MÍSSIL', tgt ? 'ALVO TRAVADO' : 'SEM ALVO — RETO');
+}
+
+function updateMissiles(dt) {
+  for (let i = 0; i < MISSILE_MAX; i++) {
+    const m = missiles[i];
+    if (!m.alive) continue;
+    m.life -= dt;
+    if (m.life <= 0) { m.alive = false; m.target = null; m.obj.visible = false; continue; }
+    const pos = m.obj.position;
+    m.obj.scale.setScalar(SHIP_SCALE * ctx.view.obj * ctx.wscale() * ctx.objSizeF(pos) * (SHIP_MODEL_LEN / 300) * (MISSILE_REAL_M / MISSILE_MODEL_LEN));
+    if (pos.length() < ctx.state.R * ctx.view.ns) { ripple(pos, 0.9); m.alive = false; m.target = null; m.obj.visible = false; continue; }
+    // perde o alvo se ele explodiu/saiu
+    if (m.target) {
+      if (m.target.isBoss) { if (!ctx.bossState.active || ctx.bossState.hp <= 0) m.target = null; }
+      else if (m.target.grow < 0.3 || m.target.hp <= 0 || asteroids.indexOf(m.target) < 0) m.target = null;
+    }
+    if (m.target) {
+      _v1.copy(m.target.mesh.position).sub(pos).normalize();
+      _v2.copy(m.vel).normalize();
+      _v2.lerp(_v1, 1 - Math.exp(-MISSILE_TURN * dt)).normalize();
+      m.vel.copy(_v2).multiplyScalar(missileSpeed());
+    }
+    _v1.copy(m.vel).multiplyScalar(dt * ctx.slowF(m.obj.position));
+    const seg = _v1.lengthSq();
+    // colisão do míssil com o chefe do nível 5
+    if (ctx.bossState.active) {
+      _v2.copy(bossShip.position).sub(pos);
+      const t = seg > 1e-9 ? ctx.clamp(_v2.dot(_v1) / seg, 0, 1) : 0;
+      ctx._v3a.copy(_v1).multiplyScalar(t);
+      const dx = _v2.x - ctx._v3a.x, dy = _v2.y - ctx._v3a.y, dz = _v2.z - ctx._v3a.z;
+      const rr = ctx.bossState.radius + 0.55 * ctx.wscale();
+      if (dx * dx + dy * dy + dz * dz < rr * rr) {
+        const p = bossShip.position;
+        m.alive = false; m.target = null; m.obj.visible = false;
+        for (let k = 0; k < 28; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-8, 8), ctx.rnd(-6, 9), ctx.rnd(-8, 8), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.25, 0.55), 0.25, 0.1, 2);
+        hitBoss(25, p.x, p.y, p.z);
+        Sound.boom(true);
+        ctx.state.shake = Math.max(ctx.state.shake, 0.55);
+        continue;
+      }
+    }
+    // colisão no trecho percorrido neste quadro
+    let hit = -1, hitT = 2;
+    for (let j = asteroids.length - 1; j >= 0; j--) {
+      const a = asteroids[j];
+      const gs = a.grow;
+      if (gs < 0.35) continue;
+      _v2.copy(a.mesh.position).sub(pos);
+      const t = seg > 1e-9 ? ctx.clamp(_v2.dot(_v1) / seg, 0, 1) : 0;
+      ctx._v3a.copy(_v1).multiplyScalar(t);
+      const dx = _v2.x - ctx._v3a.x, dy = _v2.y - ctx._v3a.y, dz = _v2.z - ctx._v3a.z;
+      const rr = a.radius * gs * ctx.limitSizeF(a.shell, a.radius) * 0.95 + 0.42 * ctx.wscale();
+      if (dx * dx + dy * dy + dz * dz < rr * rr && t < hitT) { hit = j; hitT = t; }
+    }
+    if (hit >= 0) {
+      const a = asteroids[hit], p = a.mesh.position;
+      m.alive = false; m.target = null; m.obj.visible = false;
+      for (let k = 0; k < 26; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-8, 8), ctx.rnd(-6, 9), ctx.rnd(-8, 8), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.55, 0.9), 0.35, 0.1, 2);
+      a.hp = Math.min(a.hp, 1);
+      hitAsteroid(hit, p.x, p.y, p.z);
+      Sound.boom(true);
+      ctx.state.shake = Math.max(ctx.state.shake, 0.45);
+      continue;
+    }
+    pos.add(_v1);
+    m.obj.lookAt(_v1.copy(pos).add(m.vel));
+    emitParticle(pos.x, pos.y, pos.z, ctx.rnd(-0.6, 0.6), ctx.rnd(-0.6, 0.6), ctx.rnd(-0.6, 0.6), ctx.rnd(0.18, 0.38), ctx.rnd(0.45, 0.85), 0.55, 0.88, 1.0, 0.1, 2);
+  }
+}
+
+/* ---------- bomba ---------- */
+const aimRange = () => BULLET_REACH * ctx.shellR() * 0.6;   // alcance da mira (e da bomba)
+let bombing = false;
+let bombFila = [], bombInicio = 0, bombSom = -9;
+function bombWave() {
+  if (!bombFila.length) return;
+  const raio = aimRange() * Math.min(1, (ctx.state.time - bombInicio) / BOMB_ONDA);
+  bombing = true;
+  for (let k = 0; k < BOMB_POR_QUADRO && bombFila.length && bombFila[0].d <= raio; ) {
+    const a = bombFila.shift().a, i = asteroids.indexOf(a);
+    if (i < 0) continue;                          // já foi destruído por outra coisa
+    a.hp = 1;
+    hitAsteroid(i, a.mesh.position.x, a.mesh.position.y, a.mesh.position.z);
+    k++;
+  }
+  bombing = false;
+}
+function useBomb() {
+  if (ctx.state.mode !== 'playing' || ctx.state.bombCD > 0) return;
+  ctx.state.bombCD = BOMB_CD;
+  // fila da onda: só quem está no alcance agora, do mais perto ao mais longe (os cacos novos não entram)
+  bombFila = asteroids.map((a) => ({ a, d: a.mesh.position.distanceTo(ship.position) }))
+    .filter((x) => x.d <= aimRange()).sort((p, q) => p.d - q.d);
+  bombInicio = ctx.state.time;
+  const n = bombFila.length;
+  ctx.state.flash = Math.max(ctx.state.flash, 0.2);      // clarão leve, para a casca aparecer
+  bombT0 = ctx.state.time;                           // solta a casca elétrica
+  Sound.bomb();
+  ctx.toast('BOMBA', n > 0 ? n + (n > 1 ? ' ASTEROIDES NA ÁREA' : ' ASTEROIDE NA ÁREA') : 'NENHUM ALVO PERTO');
+}
+
+/* ---------- dano ---------- */
+function damageShip(dmg, fromPos) {
+  if (ctx.state.invuln > 0 || ctx.state.mode !== 'playing' || ctx.state.god) return;
+  ctx.state.hull -= dmg;
+  ctx.state.invuln = 1.8; ctx.state.shieldHit = true;
+  ctx.state.shieldPulse = 1;
+  if (fromPos && fromPos.isVector3) shieldImpactDir.copy(fromPos).sub(ship.position).normalize();
+  ctx.state.hurt = 1;
+  ctx.state.shake = 1;
+  ctx.state.combo = 0; ctx.state.comboT = 0;
+  Sound.hit();
+  // faíscas no casco
+  for (let k = 0; k < 16; k++) {
+    emitParticle(ship.position.x, ship.position.y, ship.position.z, ctx.rnd(-9, 9), ctx.rnd(-5, 9), ctx.rnd(-9, 9), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.4, 0.8), 0.3, 0.2, 1.6);
+  }
+  if (ctx.state.hull <= 0) { ctx.state.hull = 0; ctx.gameOver(); }
+}
+
+/* ---------- colisões e atualização dos asteroides (sobre a casca) ---------- */
+function updateAsteroids(dt) {
+  const spd = ctx.astRate() * ctx.state.slow;
+  const Rs = ctx.shellR();
+  for (let i = asteroids.length - 1; i >= 0; i--) {
+    const a = asteroids[i];
+    const sl = ctx.slowF(a.mesh.position), th = a.w * spd * sl * dt;
+    const cs = Math.cos(th), sn = Math.sin(th);
+    const nd = _v1.copy(a.dir).multiplyScalar(cs).addScaledVector(a.velT, sn);
+    const nt = _pv.copy(a.dir).multiplyScalar(-sn).addScaledVector(a.velT, cs);
+    a.dir.copy(nd).normalize(); a.velT.copy(nt); a.velT.addScaledVector(a.dir, -a.velT.dot(a.dir)).normalize();
+    if (a.bound) { a.shell = a.home; a.vr = 0; }
+    else if (a.vr) a.shell += a.vr * sl * dt;                   // radial: do buraco negro para fora ou da casca-limite para dentro
+    const grow = ctx.clamp((ctx.state.time - a.born) / 0.8, 0, 1);
+    const gs = grow * grow * (3 - 2 * grow);
+    a.grow = gs;
+    const aR = a.radius * gs * ctx.limitSizeF(a.shell, a.radius);
+    a.mesh.position.copy(a.dir).multiplyScalar(Rs * a.shell);
+    a.mesh.scale.setScalar(aR);
+    a.mesh.rotateOnAxis(a.axis, a.spin * (0.4 + spd * 0.6) * dt);
+    // tocar o horizonte do buraco negro ou a casca-limite externa destrói o asteroide
+    const rWorld = a.shell * Rs;
+    if (gs > 0.05 && (rWorld - aR <= ctx.state.R * ctx.view.ns || rWorld + aR >= LIMIT_OUT * Rs)) { consumeAsteroid(i, rWorld - aR <= ctx.state.R * ctx.view.ns); continue; }
+    if (a.flash > 0) {
+      a.flash = Math.max(0, a.flash - dt * 5);
+      if (a.flash > 0) {
+        a.mat.emissiveIntensity = a.baseEmissive + a.flash * 3.2;
+        a.mat.emissive.setRGB(1, 0.75 + a.flash * 0.2, 0.45 + a.flash * 0.5);
+      } else {
+        a.mat.emissiveIntensity = a.baseEmissive;
+        a.mat.emissive.setRGB(1, 1, 1);
+      }
+    }
+    // colisão com a nave (com a imunidade ligada, as duas naves atravessam as pedras sem dano)
+    if (ctx.state.mode === 'playing' && gs > 0.65 && !ctx.state.god) {
+      const d3 = ship.position.distanceTo(a.mesh.position);
+      if (d3 < aR * 0.92 + ctx.shipHalf()) {
+        if (ctx.state.invuln <= 0) {
+          damageShip(26, a.mesh.position);
+          scoreRock(a);
+          removeAsteroid(i, true);
+          continue;
+        }
+      }
+      // colisão com o chefe do nível 5 (mesma regra de dano da nave do jogador)
+      if (ctx.bossState.active && ctx.bossState.invuln <= 0) {
+        const db = bossShip.position.distanceTo(a.mesh.position);
+        if (db < aR * 0.92 + ctx.shipHalf()) {
+          ctx.bossState.invuln = 0.6;
+          const p = a.mesh.position;
+          hitBoss(26, p.x, p.y, p.z);
+          scoreRock(a);
+          removeAsteroid(i, true);
+          continue;
+        }
+      }
+    }
+  }
+  if (ctx.state.mode !== 'intro') { collideAsteroids(); refillShells(dt); }
+}
+
+// os asteroides batem uns nos outros: se empurram, quicam, soltam faísca e perdem vida em impactos fortes (sem pontuar)
+const _ha = new T.Vector3(), _hb = new T.Vector3(), _hn = new T.Vector3();
+function collideAsteroids() {              // quicam em 3D (massa pelo volume); batida forte tira 1 de vida, sem pontuar
+  const Rs = ctx.shellR(), spd = Math.max(1e-4, ctx.astRate() * ctx.state.slow);
+  const vel = (a, out) => out.copy(a.velT).multiplyScalar(a.w * spd * a.shell * Rs).addScaledVector(a.dir, (a.vr || 0) * Rs);
+  const apply = (a, v) => {
+    const radial = v.dot(a.dir);
+    a.vr = ctx.clamp(radial / Rs, -0.5, 0.5);
+    v.addScaledVector(a.dir, -radial);
+    const l = v.length();
+    if (l > 1e-5) { a.velT.copy(v).divideScalar(l); a.w = Math.min(1.2, l / (spd * a.shell * Rs)); }
+  };
+  const move = (a, n, d) => {
+    a.mesh.position.addScaledVector(n, d);
+    a.shell = a.mesh.position.length() / Rs;
+    a.dir.copy(a.mesh.position).normalize();
+    a.velT.addScaledVector(a.dir, -a.velT.dot(a.dir)).normalize();
+  };
+  for (let i = 0; i < asteroids.length; i++) {
+    const a = asteroids[i];
+    if (a.grow < 0.55) continue;
+    for (let j = i + 1; j < asteroids.length; j++) {
+      const b = asteroids[j];
+      if (b.grow < 0.55) continue;
+      const sum = (ctx.astRadius(a) + ctx.astRadius(b)) * 0.94;
+      _hn.copy(b.mesh.position).sub(a.mesh.position);
+      const d2 = _hn.lengthSq();
+      if (d2 >= sum * sum || d2 < 1e-8) continue;
+      const d = Math.sqrt(d2); _hn.divideScalar(d);
+      const ma = Math.pow(ctx.astRadius(a), 3), mb = Math.pow(ctx.astRadius(b), 3), wa = mb / (ma + mb), wb = ma / (ma + mb);
+      vel(a, _ha); vel(b, _hb);
+      const closing = _ha.dot(_hn) - _hb.dot(_hn);
+      move(a, _hn, -(sum - d) * wa); move(b, _hn, (sum - d) * wb);
+      if (closing <= 0) { unbind(a, -1); unbind(b, 1); continue; }
+      const vt = _ha.clone().sub(_hb).addScaledVector(_hn, -closing);   // parte de raspão
+      const tq = _hn.clone().cross(vt).negate();
+      twist(a, tq, wb / ctx.astRadius(a)); twist(b, tq, wa / ctx.astRadius(b));
+      _ha.addScaledVector(vt, -0.2 * wa); _hb.addScaledVector(vt, 0.2 * wb);   // atrito
+      apply(a, _ha.addScaledVector(_hn, -(1 + AST_BOUNCE) * closing * wa));
+      apply(b, _hb.addScaledVector(_hn, (1 + AST_BOUNCE) * closing * wb));
+      unbind(a, -1); unbind(b, 1);
+      if (ctx.state.mode === 'playing') {
+        bumpDamage(a, closing * 2 * wa, _hn, -1);   // wa = peso relativo do OUTRO
+        bumpDamage(b, closing * 2 * wb, _hn, 1);
+      }
+      if (closing > 1 && ctx.state.time - (a.bumpT || -9) > 0.3 && ctx.state.time - (b.bumpT || -9) > 0.3) {
+        a.bumpT = b.bumpT = ctx.state.time;
+        const p = _ha.copy(a.mesh.position).lerp(b.mesh.position, 0.5);
+        const gv = a.velT.clone().multiplyScalar(a.w * spd * a.shell * Rs)
+          .add(b.velT.clone().multiplyScalar(b.w * spd * b.shell * Rs)).multiplyScalar(0.5);
+        puff(p, Math.min(ctx.astRadius(a), ctx.astRadius(b)) * 1.2, gv);
+        for (let k = 0; k < 6; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-4, 4), ctx.rnd(-3, 5), ctx.rnd(-4, 4), ctx.rnd(0.15, 0.4), ctx.rnd(0.5, 1.2), 0.85, 0.8, 0.62, 0.12, 1.0);
+      }
+    }
+  }
+  breakBumped();
+}
+// soma giro à pedra: tq vem no espaço do mundo e é convertido para o eixo local da malha
+function twist(a, tq, gain) {
+  const d = tq.clone().applyQuaternion(a.mesh.quaternion.clone().invert()).multiplyScalar(gain * 0.8);
+  const w = a.axis.clone().multiplyScalar(a.spin).add(d), l = w.length();
+  if (l < 1e-5) return;
+  a.axis.copy(w).divideScalar(l); a.spin = Math.min(6, l);
+}
+// dano de batida conforme a força sentida (velocidade × peso do outro); 0,3 s de proteção
+function bumpDamage(a, force, n, sg) {
+  if (force <= 1.1 || a.hp <= 0 || ctx.state.time - (a.dmgT === undefined ? -9 : a.dmgT) < 0.3) return;
+  a.dmgT = ctx.state.time; a.hp -= force > 4 ? 2 : 1; a.flash = 1;
+  a.hitDir = n.clone().multiplyScalar(sg);
+}
+// quebra os que ficaram sem vida (depois do laço, para não mexer na lista durante as colisões): sem pontos
+function breakBumped() {
+  for (const a of asteroids.filter((o) => o.hp <= 0)) {
+    const T0 = AST_TIERS[a.tier] || AST_TIERS.med;
+    const dir0 = a.dir.clone(), vel0 = a.velT.clone(), rad0 = a.radius, shell0 = a.shell, vr0 = a.vr, w0 = a.w, hit0 = a.hitDir;
+    scoreRock(a);
+    removeAsteroid(asteroids.indexOf(a), true);
+    if (!T0.next) continue;
+    splitAsteroid(dir0, vel0, rad0, T0.next, shell0, vr0, w0, hit0);
+  }
+}
+
+function hitAsteroid(j, hx, hy, hz) {
+  const a = asteroids[j];
+  a.hp -= 1; a.flash = 1; a.hitAt = new T.Vector3(hx, hy, hz);
+  if (a.hp <= 0) {
+    const T0 = AST_TIERS[a.tier] || AST_TIERS.med;
+    const dir0 = a.dir.clone(), vel0 = a.velT.clone(), rad0 = a.radius, shell0 = a.shell;
+    ctx.state.combo = Math.min(20, ctx.state.combo + 1);
+    ctx.state.comboT = 3.2;
+    const gain = Math.round(T0.score * (1 + ctx.state.combo * 0.12));
+    ctx.state.kills++;
+    ctx.addScore(gain);
+    if (!bombing || ctx.state.time - bombSom > 0.12) { Sound.boom(T0 === AST_TIERS.big); if (bombing) bombSom = ctx.state.time; }
+    if (!bombing) ctx.state.shake = Math.max(ctx.state.shake, 0.25 + a.radius * 0.12);   // a bomba não vibra a tela
+    const push = a.mesh.position.clone().sub(a.hitAt);
+    removeAsteroid(j, true);
+    if (T0.next) splitAsteroid(dir0, vel0, rad0, T0.next, shell0, a.vr, a.w, push.lengthSq() > 1e-4 ? push : null);
+  } else {
+    unbind(a);
+    Sound.pickup();
+    for (let k = 0; k < 5; k++) emitParticle(hx, hy, hz, ctx.rnd(-5, 5), ctx.rnd(-4, 6), ctx.rnd(-5, 5), ctx.rnd(0.15, 0.4), ctx.rnd(0.5, 1.2), 1.0, 0.8, 0.5, 0.05, 2);
+  }
+}
+
+// fração (0..1) do trajeto p → p+d em que ele entra na esfera (c, r); -1 se não toca
+const _sc = new T.Vector3(), _st = new T.Vector3(), _sr = new T.Vector3();
+function segHit(p, d, c, r) {
+  _sc.copy(c).sub(p);
+  const L = d.lengthSq(), t = L > 1e-9 ? ctx.clamp(_sc.dot(d) / L, 0, 1) : 0;
+  return _sc.addScaledVector(d, -t).lengthSq() < r * r ? t : -1;
+}
+function updateBullets(dt) {
+  const hole = ctx.state.R * ctx.view.ns;
+  for (let i = 0; i < BULLET_MAX; i++) {
+    const b = bullets[i];
+    if (!b.alive) continue;
+    b.mesh.scale.setScalar(ctx.wscale() * ctx.objSizeF(b.mesh.position));
+    const d = _st.copy(b.vel).multiplyScalar(dt * ctx.slowF(b.pos));
+    const kill = () => { b.alive = false; b.mesh.visible = false; };
+    // o seu tiro intercepta o míssil teleguiado inimigo
+    for (let j = 0; j < BOSS_BULLET_MAX && b.alive; j++) {
+      const bb = bossBullets[j];
+      if (!bb.alive || !bb.homing) continue;
+      _sr.copy(b.vel).sub(bb.vel).multiplyScalar(dt);
+      if (segHit(b.pos, _sr, bb.pos, 0.22 * ctx.wscale() + BULLET_HIT * ctx.wscale()) < 0) continue;
+      kill(); bb.alive = false; bb.mesh.visible = false;
+      const p = bb.pos;
+      for (let k = 0; k < 14; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-5, 5), ctx.rnd(-3, 6), ctx.rnd(-5, 5), ctx.rnd(0.2, 0.5), ctx.rnd(0.7, 1.5), 1.0, 0.6, 0.25, 0.1, 1.6);
+      Sound.pickup();
+    }
+    if (!b.alive) continue;
+    // o alvo mais próximo ao longo do trajeto
+    let hit = -1, best = 2;
+    if (ctx.bossState.active) {
+      const t = segHit(b.pos, d, bossShip.position, ctx.bossState.radius + BULLET_HIT * ctx.wscale());
+      if (t >= 0) { best = t; hit = -2; }
+    }
+    for (let j = asteroids.length - 1; j >= 0; j--) {
+      const a = asteroids[j];
+      if (a.grow < 0.35) continue;
+      const t = segHit(b.pos, d, a.mesh.position, a.radius * a.grow * ctx.limitSizeF(a.shell, a.radius) * 0.95 + BULLET_HIT * ctx.wscale());
+      if (t >= 0 && t < best) { best = t; hit = j; }
+    }
+    if (hit === -2) {
+      kill();
+      const p = bossShip.position;
+      hitBoss(2, p.x, p.y, p.z);   // par de tiros: o dano total por disparo continua 4
+      continue;
+    }
+    if (hit >= 0) {
+      kill();
+      const p = asteroids[hit].mesh.position;
+      for (let k = 0; k < 6; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-4, 4), ctx.rnd(-3, 5), ctx.rnd(-4, 4), ctx.rnd(0.15, 0.45), ctx.rnd(0.6, 1.4), 1.0, 0.85, 0.55, 0.1, 2);
+      hitAsteroid(hit, p.x, p.y, p.z);
+      continue;
+    }
+    b.pos.add(d); b.mesh.position.copy(b.pos);
+    b.range -= d.length();
+    if (b.pos.length() < hole) ripple(b.pos, 0.4);
+    if (b.range <= 0 || b.pos.length() < hole) kill();
+  }
+}
+
+
+// anel de fótons fino e nítido, sempre de frente para a câmera
+const photonRing = new T.Mesh(new T.RingGeometry(1.0, 1.85, 160, 1), new T.ShaderMaterial({
+  uniforms: { uN: { value: new T.Vector3(0, 1, 0) }, uTime: diskMat.uniforms.uTime },
+  vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform vec3 uN; uniform float uTime; varying vec2 vP;
+    float line(float x, float w){ return exp(-x*x/(w*w)); }
+    void main(){
+      float r = length(vP);
+      float tip = length(uN.xy);   // 0 = disco visto de cima, 1 = visto de lado
+      float along = abs(dot(vP / r, uN.xy / max(tip, 1e-4)));
+      float g = mix(1.0, along * along, tip);
+      float out2 = 1.48;   // aro redondo: mesma medida em todas as direções
+      vec3 col = vec3(0.7, 1.0, 1.0) * line(r - 1.06, 0.022) * 1.2
+        + vec3(0.05, 0.8, 0.9) * line(r - 1.13, 0.07) * 0.8
+        + vec3(1.0, 0.66, 0.34) * line(r - out2 + 0.09, 0.022) * (0.25 + 0.75 * g)
+        + vec3(0.05, 0.65, 0.8) * line(r - out2, 0.05) * (0.2 + 0.8 * g);
+      // camadas entre o centro negro e o aro externo
+      float a = atan(vP.y, vP.x);
+      float u = (r - 1.08) / (out2 - 1.08);
+      float band = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.9, 1.08, u));
+      float wob = 1.4 * sin(a * 2.0 - uTime * 0.7) + 0.8 * sin(a * 5.0 + uTime * 0.4);
+      float fine = pow(0.5 + 0.5 * sin(u * 52.0 + wob), 3.0);
+      float wide = 0.5 + 0.5 * sin(u * 19.0 - wob * 0.7 + 1.3);
+      vec3 lay = mix(vec3(0.02, 0.55, 0.72), vec3(1.0, 0.64, 0.32), smoothstep(0.72, 0.95, 0.5 + 0.5 * sin(u * 13.0 + 2.0)));
+      lay = mix(lay, vec3(0.7, 1.0, 1.0), fine * (1.0 - u) * 0.5);
+      col += lay * band * (0.12 + 0.6 * fine + 0.3 * wide) * (0.45 + 0.55 * g) * (1.0 - 0.35 * u);
+      float v = max(u, 0.0);   // mesmo esmaecimento do disco: forte por dentro, sumindo para fora
+      col *= min(1.0, 0.3 + 0.9 * exp(-v * 2.2)) * (1.0 - 0.75 * smoothstep(0.55, 1.15, v));
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+  transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide,
+}));
+photonRing.renderOrder = 7;
+bh.add(photonRing);
+const ringQ = new T.Quaternion();
+
+/* ---------- bomba: casca elétrica que cresce a partir da nave e se dissipa ---------- */
+let bombT0 = -99;
+const bombMat = new T.ShaderMaterial({
+  uniforms: { uU: { value: 0 }, uSeed: { value: 0 } },
+  vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform float uU; uniform float uSeed; varying vec2 vP;
+    float h(vec3 p){ p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float n(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
+      return mix(mix(mix(h(i), h(i+vec3(1,0,0)), f.x), mix(h(i+vec3(0,1,0)), h(i+vec3(1,1,0)), f.x), f.y),
+                 mix(mix(h(i+vec3(0,0,1)), h(i+vec3(1,0,1)), f.x), mix(h(i+vec3(0,1,1)), h(i+vec3(1,1,1)), f.x), f.y), f.z); }
+    float line(float x, float w){ return exp(-x*x/(w*w)); }
+    // raios: filamentos finos onde o ruído cruza o meio; alongados no sentido radial e tortos por outro ruído
+    float bolts(vec2 d, float r, float freq, float seed){
+      vec3 q = vec3(d * freq, r * freq * 0.55 + seed);
+      q += 0.9 * (vec3(n(q * 2.1), n(q * 2.1 + 7.3), n(q * 2.1 + 13.1)) - 0.5) + 0.35 * (vec3(n(q * 5.3), n(q * 5.3 + 3.1), n(q * 5.3 + 9.7)) - 0.5);
+      return pow(1.0 - abs(n(q) * 2.0 - 1.0), 38.0);
+    }
+    void main(){
+      float r = length(vP);                 // 1.0 = borda da casca
+      if (r > 1.5 || r < 0.6) discard;
+      vec2 d = vP / r;
+      float x = r - 1.0;
+      float reach = x > 0.0 ? exp(-x * 7.0) : exp(x * 8.0);
+      float b = 0.0;                        // o cálculo pesado (raios) só onde eles aparecem, perto da borda
+      if (reach > 0.07) b = bolts(d, r, 6.0, uSeed) + 0.7 * bolts(d, r, 12.0, uSeed * 1.7 + 4.0);
+      float ring = line(x, 0.014) * 1.6 + line(x, 0.05) * 0.5;
+      float glow = line(x, 0.16) * 0.22;
+      float waves = line(x - 0.14, 0.014) * 0.3 + line(x - 0.25, 0.018) * 0.2 + line(x - 0.37, 0.022) * 0.12;
+      vec3 blue = vec3(0.08, 0.6, 0.95), pale = vec3(0.8, 1.0, 1.0);
+      vec3 col = pale * ring + blue * (glow + waves) + mix(blue, pale, reach) * b * reach * 3.0;
+      float fade = pow(1.0 - uU, 1.3) * smoothstep(0.0, 0.06, uU);
+      gl_FragColor = vec4(col * fade, 1.0);
+    }`,
+  transparent: true, blending: T.AdditiveBlending, depthWrite: false, depthTest: false, side: T.DoubleSide,
+});
+const bombShell = new T.Mesh(new T.PlaneGeometry(3.0, 3.0), bombMat);
+bombShell.renderOrder = 20; bombShell.visible = false; bombShell.frustumCulled = false;
+ctx.scene.add(bombShell);
+let bombWarm = 3;                            // primeiros quadros do jogo: prepara o efeito (invisível) para a 1ª bomba não engasgar
+function updateBombShell() {
+  if (bombWarm > 0) {
+    bombWarm--; bombShell.visible = true; bombMat.uniforms.uU.value = 0;   // força 0: não desenha nada
+    bombShell.position.copy(ctx.camera.position).add(_rp.set(0, 0, -5).applyQuaternion(ctx.camera.quaternion));
+    bombShell.quaternion.copy(ctx.camera.quaternion);
+    return;
+  }
+  const u = (ctx.state.time - bombT0) / BOMB_FX_T;
+  bombShell.visible = u >= 0 && u < 1 && (ctx.state.mode === 'playing' || ctx.state.mode === 'paused');
+  if (!bombShell.visible) return;
+  bombShell.position.copy(ship.position);                  // a casca acompanha a nave
+  bombShell.quaternion.copy(ctx.camera.quaternion);            // a borda de uma esfera é sempre um círculo de frente
+  // tamanho medido pela tela: o círculo aparece inteiro na primeira metade e depois passa das laterais
+  const meia = ctx.camera.position.distanceTo(ship.position) * Math.tan(ctx.camera.fov * Math.PI / 360) * ctx.camera.aspect;   // meia largura visível
+  const grow = 1 - Math.pow(1 - u, 1.6);
+  bombShell.scale.setScalar(meia * (0.15 + 1.45 * grow));
+  bombMat.uniforms.uU.value = u;
+  bombMat.uniforms.uSeed.value = Math.floor(ctx.state.time * 16) * 0.37;   // os raios crepitam
+}
+
+/* ---------- ondinhas: o que cai no buraco negro faz o horizonte ondular, como uma gota na água ---------- */
+const ripDir = Array.from({ length: RIP_N }, () => new T.Vector4(0, 0, 1, 99));   // direção do ponto de queda + idade
+const ripAmp = new Float32Array(RIP_N), ripT0 = new Float32Array(RIP_N).fill(-99);
+const ripMesh = new T.Mesh(new T.SphereGeometry(1.012, 96, 64), new T.ShaderMaterial({
+  uniforms: { uHit: { value: ripDir }, uAmp: { value: ripAmp } },
+  vertexShader: 'varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
+  fragmentShader: `
+    uniform vec4 uHit[${RIP_N}]; uniform float uAmp[${RIP_N}];
+    varying vec3 vP; varying vec3 vN; varying vec3 vV;
+    void main(){
+      vec3 P = normalize(vP), col = vec3(0.0);
+      for (int i = 0; i < ${RIP_N}; i++) {
+        float amp = uAmp[i]; if (amp <= 0.0) continue;
+        float age = uHit[i].w;
+        float d = acos(clamp(dot(P, uHit[i].xyz), -1.0, 1.0));
+        float x = d - age * (0.32 + 0.12 * amp);                     // distância até a frente da onda (rad)
+        float env = x > 0.0 ? exp(-x * x * 900.0) : exp(-x * x * 18.0);   // frente nítida, ondinhas atrás
+        float wave = pow(max(0.0, cos(x * 26.0)), 3.0) * env;
+        vec3 tint = mix(vec3(0.35, 0.95, 1.0), vec3(1.0, 0.62, 0.3), smoothstep(0.08, 0.3, -x));
+        col += tint * wave * amp;
+        col += vec3(0.7, 1.0, 1.0) * exp(-d * d * 500.0) * exp(-age * 7.0) * amp;   // o "ploc" no ponto de queda
+      }
+      float face = abs(dot(normalize(vN), normalize(vV)));
+      gl_FragColor = vec4(col * 1.9 * (0.6 + 0.4 * face), 1.0);
+    }`,
+  transparent: true, blending: T.AdditiveBlending, depthWrite: false,
+}));
+ripMesh.renderOrder = 7.5;
+bh.add(ripMesh);
+const _rp = new T.Vector3();
+const ripLife = (amp) => 1.2 + 0.8 * amp;
+function ripple(pos, amp) {
+  // ocupa o lugar da onda mais fraca no momento: poeira não apaga a onda de uma pedra grande
+  let k = 0, low = Infinity;
+  for (let i = 0; i < RIP_N; i++) {
+    const v = ripAmp[i];
+    if (v < low) { low = v; k = i; }
+  }
+  if (low > amp) return;
+  bh.updateMatrixWorld();
+  bh.worldToLocal(_rp.copy(pos)).normalize();
+  ripDir[k].set(_rp.x, _rp.y, _rp.z, 0);
+  ripT0[k] = ctx.state.time; ripAmp[k] = amp; ripMesh.userData['a' + k] = amp;
+}
+function updateRipples() {
+  for (let i = 0; i < RIP_N; i++) {
+    const age = ctx.state.time - ripT0[i], a = ripMesh.userData['a' + i] || 0, u = a ? age / ripLife(a) : 1;
+    ripDir[i].w = age;
+    ripAmp[i] = u < 1 ? a * Math.pow(1 - u, 1.4) : 0;
+  }
+}
+
+
+
+  Object.assign(ctx, {
+    SHELL_DEV,
+    _v1,
+    _v2,
+    aimRange,
+    applyShellDevHighlight,
+    applyShellVisibility,
+    astShellWires,
+    asteroids,
+    bh,
+    boltW,
+    bombWave,
+    bossBullets,
+    bossShip,
+    boundQuota,
+    bullets,
+    clearAsteroids,
+    clearBoss,
+    clearDust,
+    clearPuffs,
+    collideAsteroids,
+    collideDust,
+    consumeAsteroid,
+    damageShip,
+    decor,
+    dirAheadShip,
+    disk,
+    diskMat,
+    dust,
+    dustBurst,
+    emitParticle,
+    fireBossBullet,
+    fireBossSeeker,
+    fireBullet,
+    fireMissile,
+    grains,
+    halo,
+    haloMat,
+    hitAsteroid,
+    hitBoss,
+    holeShellWire,
+    infallGeo,
+    infallMat,
+    limitMesh,
+    limitWire,
+    missiles,
+    pMat,
+    photon,
+    photonRing,
+    plist,
+    removeAsteroid,
+    reticle,
+    reticleMat,
+    rimMat,
+    ripple,
+    shellMesh,
+    shellWire,
+    shield,
+    shieldGlow,
+    shieldGlowMat,
+    shieldImpactDir,
+    shieldMat,
+    ship,
+    shipPxEl,
+    spawnAsteroid,
+    spawnBoss,
+    spawnBound,
+    spawnDust,
+    spawnRadialAsteroid,
+    splitAsteroid,
+    toggleHitShells,
+    unbind,
+    updateAsteroids,
+    updateBombShell,
+    updateBoss,
+    updateBossBullets,
+    updateBullets,
+    updateDecor,
+    updateDust,
+    updateHitShells,
+    updateMissiles,
+    updateParticles,
+    updateRipples,
+    useBomb,
+  });
+  Object.defineProperty(ctx, 'bombFila', { enumerable: true, configurable: true, get: () => bombFila, set: (v) => { bombFila = v; } });
+  Object.defineProperty(ctx, 'bombSom', { enumerable: true, configurable: true, get: () => bombSom, set: (v) => { bombSom = v; } });
+  Object.defineProperty(ctx, 'engineGlows', { enumerable: true, configurable: true, get: () => engineGlows, set: (v) => { engineGlows = v; } });
+  return ctx;
+}

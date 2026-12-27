@@ -1,0 +1,156 @@
+// Órbita Neon — Configurações e constantes globais (Fase 1: modularização)
+// Todos os valores abaixo foram extraídos fielmente de Orbita_Neon_v111_teste.html
+// para garantir 100% de paridade na jogabilidade, física, colisões e IA.
+
+export const FRAME_BASE_W = 390;
+export const FRAME_BASE_H = 844;
+
+export const TAU = Math.PI * 2;
+export const MAX_SCORE = 999999;                       // teto da pontuação (seis dígitos)
+export const LEVELS = 5;                               // estágios de dificuldade ao longo da pontuação máxima (nível 5 = massa máxima)
+/* escala da nave em relação ao buraco negro: a nave encolhe de novo (0,46 → 0,30). Com a velocidade que
+   ela voa agora, um casco menor no quadro faz a velocidade parecer o que é: ~25% da altura da tela e
+   1/58 da volta da casca no tamanho máximo. */
+export const SHIP_BASE = 0.62;      // escala antiga
+export const SHIP_SCALE = 0.30;     // a nave menor na tela: a volta na casca passa mais depressa em tamanhos de nave
+export const SHIP_K = SHIP_SCALE / SHIP_BASE;
+/* escala realista: o buraco negro é pequeno em 0 pontos (raio 0,3) e cresce até 5,2 na pontuação máxima;
+   a nave, os asteroides, os tiros e tudo o que voa encolhem na mesma proporção (wscale), e a velocidade
+   máxima da nave passa a ser a velocidade de uma órbita circular real na casca: v = c·√(R/(2·casca)). */
+export const R_MIN = 0.3;            // raio do horizonte com 0 pontos (≈ 26 px de raio na tela em 900p)
+export const HOLE_K = 0.68;          // buraco negro menor (1 = tamanho antigo)
+export const R_MAX = 5.2 * HOLE_K;            // raio do horizonte com a pontuação máxima
+/* régua do jogo: uma miniatura em escala do Sagitário A* — 1 unidade = 36.000 km (o Sgr A* de verdade é 118×
+   maior). As proporções são as mesmas (horizonte 0,3–5,2 u, casca 7,5 u), então os % da luz são os mesmos; o que
+   muda é o tamanho: a volta na casca leva 40 s com o horizonte pequeno e 9,6 s no máximo. */
+export const C_US = 8.32757;         // velocidade da luz em unidades por segundo (299.792 km/s ÷ 36.000 km/u)
+export const MATCH_TIME = 3600;                        // teto do relógio: 60 minutos
+
+// Nave, céu e partículas
+export const SKY_R = 780;
+export const INFALL_N = 300;
+export const SHIP_TAIL = 1.96;     // distância do centro ao escapamento traseiro (rastro dos motores)
+export const SHIP_TAIL_X = 0;      // um único propulsor central: o rastro sai do meio
+export const SHIP_W = 4.32;                        // largura do modelo da nave (unidades, antes da escala)
+export const P_MAX = 1400;
+export const PUFF_MAX = 16;
+export const GRAIN_MAX = 300;
+
+// Asteroides, cascas e poeira
+export const AST_MAX = 260;
+export const DUST_MAX = 190;         // poeira: objeto de cena, sem dano, com limite próprio (sobra espaço p/ a das bordas)
+export const AST_SHELLS = [1];               // só a casca da nave no meio
+export const LIMIT_OUT = 13;                 // casca-limite externa (× o raio da casca da nave): gera e destrói o que a toca
+export const DUST_SIZE = 0.034;              // raio (na casca) do "tamanho de poeira": o tamanho de um objeto nos limites
+export const DUST_CONTACT = 0.075;           // raio de contato mínimo da poeira nas colisões (maior que o desenho, para elas se tocarem)
+export const AST_TIERS = {           // grande parte em dois médios; cada médio parte em dois pequenos
+  big:   { r: 0.78, hp: 3, score: 500, next: ['med', 'med', 'small', 'small'] },
+  med:   { r: 0.52, hp: 2, score: 300, next: ['small', 'small', 'small'] },
+  small: { r: 0.32, hp: 1, score: 200, next: null },
+};
+export const ALT_LEVELS = 30;
+export const LEVEL_SHELLS = Array.from({ length: ALT_LEVELS - 1 }, (_, i) => 1 + (i + 1) * (LIMIT_OUT - 1) / ALT_LEVELS);
+export const START_SHELL = LEVEL_SHELLS[LEVEL_SHELLS.length - 1];   // camada 10 (a dos asteroides é a 1)
+export const AST_BOUNCE = 0.25;   // quanto a rocha devolve da batida (0 = não quica, 1 = bola de bilhar)
+
+// Projéteis, armas e chefe
+export const BULLET_MAX = 96;
+export const BOSS_BULLET_MAX = 36;
+export const BOSS_HP_MAX = 100;
+export const BOSS_BULLET_DMG = 14;
+// ---- inteligência própria do chefe: recursos e desgaste dele
+export const BOSS_SPEED = 1.0;             // velocidade máxima do chefe (× a sua): as duas naves são iguais
+export const BOSS_TRANSIT_R = 1.0;         // acima de ~57° de distância (CAÇA) ele vem em velocidade de trânsito…
+export const BOSS_TRANSIT_MUL = 1.5;       // …1,5× a de combate: entra logo na luta quando nasce do outro lado
+export const BOSS_SPAWN_INVULN = 2.0;      // ao nascer atrás do buraco negro, atravessa a nuvem de pedras sem tomar dano
+export const BOSS_TURN = 1.15;             // agilidade de curva: a mesma da sua nave (× sqrt(sizeF))
+export const BOSS_HULL_DESGASTE = 0;       // casco avariado NÃO tira velocidade (as naves são iguais)
+export const BOSS_BURST_MIN = 4, BOSS_BURST_MAX = 6;   // tiros por rajada do canhão
+export const BOSS_BURST_GAP = 0.20;        // intervalo entre tiros: o mesmo do seu canhão (state.fireCD = 0.20)
+export const BOSS_GUN_HEAT = 0.07;         // calor do canhão por tiro — o mesmo do seu (HEAT_SHOT)
+export const BOSS_GUN_COOL = 0.35, BOSS_GUN_LOCK_COOL = 0.48, BOSS_GUN_RESUME = 0.30;   // iguais às do seu canhão
+export const BOSS_NITRO_MUL = 1.6;         // o mesmo nitro que o seu (NITRO_MUL)
+export const BOSS_NITRO_TIME = 2.4;        // carga cheia em segundos de nitro ligado (igual ao seu)
+export const BOSS_NITRO_RECHARGE = 5.5;    // recarga completa (s) — igual à sua
+export const BOSS_NITRO_HEAT = 0.4167;     // calor por segundo de nitro (1 = superaquece e trava) — 1 / 2,4 como o seu
+export const BOSS_NITRO_COOL = 0.12, BOSS_NITRO_LOCK_COOL = 0.22, BOSS_NITRO_RESUME = 0.30;   // iguais às do seu nitro
+export const BOSS_DASH_CD_MIN = 16, BOSS_DASH_CD_MAX = 24;  // intervalo entre investidas (s)
+export const BOSS_RETREAT_HULL = 30;       // casco abaixo disso (em %) → fuga para reparar
+export const BOSS_REPAIR_TO = 45;          // teto do reparo de emergência
+export const BOSS_REPAIR_RATE = 2.2;       // casco reparado por segundo durante a fuga
+export const BOSS_REPAIR_CD = 22;          // intervalo mínimo entre duas fugas para reparo (s)
+export const BOSS_SEEKER_CD = 11;          // recarga do disparo teleguiado (s)
+export const BOSS_SEEKER_AMMO = 4;         // munição de tiros teleguiados por combate
+export const BOSS_SEEKER_DMG = 16;
+// As armas são múltiplos da velocidade MÁXIMA da sua nave naquele instante (a orbital do horizonte):
+// o tiro comum voa a 2,2× a velocidade máxima e o alcance é fixo em radianos — ~2 rad (114°) de arco —
+// então o tempo de voo encurta junto com a volta na casca e os números do manual valem sempre.
+export const BOLT_RATIO = 2.2;             // o tiro (o SEU e o do chefe, o mesmo) — 2,2× a velocidade máxima da nave
+export const BOSS_SEEKER_RATIO = 1.5;      // teleguiado do chefe: mais lento que o tiro comum
+export const BOSS_SEEKER_TURN_RATIO = 2.0; // curva máxima do teleguiado: 2× a velocidade máxima da nave (rad/s)
+export const BULLET_REACH = 2.0;           // alcance do tiro (rad): ~114° de arco — o mesmo para os dois canhões
+export const BULLET_HIT = 0.10;            // meia-espessura do tiro na colisão (o desenho tem ±0,085; era 0,32 e parecia acertar de longe)
+export const BOSS_SEEKER_REACH = 1.9;      // combustível do teleguiado (rad): ~1,9 rad
+export const BOSS_MIN_FIRE_RANGE = 0.50;   // o chefe só atira daqui para longe (rad): colado não daria tempo de desviar
+export const BOSS_MODE_LABEL = { hunt: 'CAÇA', orbit: 'ÓRBITA', attack: 'ATAQUE', dash: 'INVESTIDA', evade: 'ESQUIVA', retreat: 'FUGA' };
+export const BOMB_CD = 7;   // recarga da bomba (s)
+export const BOMB_RAD = 1.15; // alcance da bomba (rad sobre a casca ≈ 66°): pega quem passa acima e abaixo
+export const MISSILE_RATIO = 2.8; // o míssil persegue a 2,8× a velocidade máxima da nave (um pouco mais que o tiro)
+export const MISSILE_TURN = 2.4; // agilidade do míssil ao perseguir o alvo (1/s)
+export const MISSILE_CD = 3.5;   // recarga do míssil (s)
+export const NITRO_MUL = 1.6;    // quanto o nitro passa do máximo de velocidade
+export const NITRO_TIME = 2.4;   // duração de uma carga completa de nitro (s)
+export const NITRO_RECHARGE = 5.5; // recarga completa do nitro (s)
+// calor do nitro: sobe PROPORCIONAL ao uso (1 carga inteira = 1 calor inteiro) e esfria devagar quando solta.
+// Com o calor do zero, a carga inteira se acaba exatamente quando o calor chega a 100% — ou seja, o
+// superaquecimento acontece no 0% da carga; se o nitro já estiver quente de um uso anterior, ele chega antes.
+export const NITRO_HEAT_USE = 1 / 2.4;    // calor por segundo de nitro ligado (= 1/NITRO_TIME: carga cheia → 100% de calor)
+export const NITRO_HEAT_HOLD = 0.5;       // pausa antes de começar a esfriar depois de soltar (s)
+export const NITRO_HEAT_COOL = 0.12;      // esfriamento por segundo (nitro solto)
+export const NITRO_HEAT_LOCK_COOL = 0.22; // esfriamento por segundo (superaquecido → ~3,2 s para liberar)
+export const NITRO_HEAT_RESUME = 0.30;    // calor em que o nitro libera de novo
+export const HEAT_SHOT = 0.07;   // aquecimento do canhão por tiro (~2 s de tiro contínuo até 100%)
+export const HEAT_HOLD = 0.35;   // pausa antes de começar a esfriar depois do último tiro (s)
+export const HEAT_COOL = 0.35;   // esfriamento por segundo (tiro solto)
+export const HEAT_LOCK_COOL = 0.48; // esfriamento por segundo (superaquecido → ~1,5 s para liberar)
+export const HEAT_RESUME = 0.30; // a que ponto do aquecimento o canhão libera de novo
+export const MISSILE_MAX = 3;
+// tamanho real do míssil em relação à nave (300 m, conforme a escala do jogo): ~15 m de comprimento
+export const MISSILE_REAL_M = 30;          // comprimento real do míssil (m) — 1/10 da nave de 300 m
+export const SHIP_MODEL_LEN = 4.10;        // comprimento do modelo da nave (nariz 2,05 → cauda -2,05), em unidades do modelo
+export const MISSILE_MODEL_LEN = 1.26;     // comprimento do modelo do míssil (nariz 0,60 → bocal -0,66), em unidades do modelo
+export const BOMB_ONDA = 0.9, BOMB_POR_QUADRO = 3;      // s até o alcance máximo; teto de destruições por quadro
+export const BOMB_FX_T = 1.3;                       // duração (s)
+
+// Física orbital, aceleração, limites e cutscenes
+export const TURN_STOP = 2.6;                        // giro parado, em múltiplos do giro normal
+export const TURN_STOP_POW = 0.75;                   // queda do bônus com a velocidade (0 = parada, 1 = máxima)
+export const ACCEL_T1 = 4.0;                       // s da parada até a velocidade máxima
+export const ACCEL_T2 = 1.0;                       // s da velocidade máxima até a do nitro
+export const ACCEL_BASE = 0.10, ACCEL_POW = 3.0;   // etapa 1: ganho no início (10%) e curvatura
+export const ACCEL_BASE2 = 0.12, ACCEL_POW2 = 2.2; // etapa 2 (máxima → nitro)
+export const ACCEL_RATE1 = 1.3202 * (4.0 / ACCEL_T1);   // I1 / T1, I1 = ∫ du/(0,10+0,90u³) = 5,281
+export const ACCEL_RATE2 = 2.3733 * (1.0 / ACCEL_T2);   // 0,6·I2 / T2, I2 = ∫ dw/(0,12+0,88w^2,2) = 3,956
+export const SLOW_EDGE = 0.35;
+export const LIM_HEAT_T = 4.0, LIM_COOL_T = 3.0;          // segundos para encher e para esvaziar a barra
+export const LOW_LIMIT = LEVEL_SHELLS[3];                 // nível 5 (mesma numeração do botão ÓRBITA; o nível 1 é a casca 1)
+export const AUTO_RAMP = 2.0;                             // segundos para o piloto automático assumir por inteiro
+export const DEATH_T = 6.5;                       // duração da queda (s)
+export const INTRO_T = 7.0;                 // duração da entrada (s)
+export const INTRO_PHI0 = -0.50;            // ângulo de onde ela vem, no plano casca–rumo (atrás/alto da câmera)
+export const INTRO_R0 = 3.0;                // raio de onde ela parte (em raios da casca)
+export const RIP_N = 16;
+
+// Caminhos relativos dos efeitos sonoros extraídos
+export const AUDIO_PATHS = {
+  laser: './assets/audio/laser.wav',
+  emp: './assets/audio/emp.mp3',
+  thruster: './assets/audio/thruster.mp3',
+  hull: './assets/audio/hull.mp3',
+};
+
+// Configuração do medidor discreto de FPS / frame-time (visível no modo INFO)
+export const PERF_METER_CFG = {
+  emaAlpha: 0.15,
+  updateIntervalMs: 200,
+};

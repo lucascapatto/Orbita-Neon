@@ -2003,14 +2003,20 @@ function loop() {
   }
   const raw = clock.getDelta();
   const dt = Math.min(0.05, raw);
-  // qualidade adaptativa: se o aparelho não segurar ~40 fps, reduz a resolução interna
+  // qualidade adaptativa: convergência rápida se o FPS cair severamente (<22), ajuste suave abaixo de 40
   qAcc += raw; qFrames++;
-  if (qAcc > 1.2) {
+  if (qAcc > 0.6) {
     const fps = qFrames / qAcc;
-    qAcc = 0; qFrames = 0;
-    if (fps < 40 && ctx.qScale > 0.55) {
-      ctx.qScale = Math.max(0.55, ctx.qScale * 0.8);
+    if (fps < 22 && ctx.qScale > 0.55) {
+      qAcc = 0; qFrames = 0;
+      ctx.qScale = Math.max(0.55, ctx.qScale * 0.7);
       ctx.resize();
+    } else if (qAcc > 1.2) {
+      qAcc = 0; qFrames = 0;
+      if (fps < 40 && ctx.qScale > 0.55) {
+        ctx.qScale = Math.max(0.55, ctx.qScale * 0.8);
+        ctx.resize();
+      }
     }
   }
   if (state.mode !== 'paused') {

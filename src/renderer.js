@@ -163,11 +163,16 @@ const lensTex = makeTex(512, (x, s) => {
    ====================================================================== */
 const rtOpts = { minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBAFormat,
   type: isWebGL2 ? T.HalfFloatType : T.UnsignedByteType, depthBuffer: false };
+const rtOptsLow = { minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBAFormat,
+  type: T.UnsignedByteType, depthBuffer: false };
 const rtScene = new T.WebGLRenderTarget(2, 2, Object.assign({}, rtOpts, { depthBuffer: true, samples: isWebGL2 ? 2 : 0 }));
-const rtSceneNoMsaa = new T.WebGLRenderTarget(2, 2, Object.assign({}, rtOpts, { depthBuffer: true, samples: 0 }));
+const rtSceneNoMsaa = new T.WebGLRenderTarget(2, 2, Object.assign({}, rtOptsLow, { depthBuffer: true, samples: 0 }));
 const rtBright = new T.WebGLRenderTarget(2, 2, rtOpts);
 const rtBlurA = new T.WebGLRenderTarget(2, 2, rtOpts);
 const rtBlurB = new T.WebGLRenderTarget(2, 2, rtOpts);
+const rtBrightLow = new T.WebGLRenderTarget(2, 2, rtOptsLow);
+const rtBlurLowA = new T.WebGLRenderTarget(2, 2, rtOptsLow);
+const rtBlurLowB = new T.WebGLRenderTarget(2, 2, rtOptsLow);
 const rtBlurWideA = new T.WebGLRenderTarget(2, 2, rtOpts);
 const rtBlurWideB = new T.WebGLRenderTarget(2, 2, rtOpts);
 
@@ -624,8 +629,12 @@ function render() {
   const size = renderer.getDrawingBufferSize(_renderSize);
   if (skyStarMat) { const t = performance.now() * 0.001; skyStarMat.uniforms.uTime.value = t; skyMidMat.uniforms.uTime.value = t; skyFlareMat.uniforms.uTime.value = t; }
 
-  // pass 1: cena principal (desativa MSAA automaticamente quando qScale <= 0.75)
-  const activeRtScene = qScale <= 0.75 ? rtSceneNoMsaa : rtScene;
+  // pass 1: cena principal (desativa MSAA e usa UnsignedByteType quando qScale <= 0.75)
+  const lowBw = qScale <= 0.75;
+  const activeRtScene = lowBw ? rtSceneNoMsaa : rtScene;
+  const activeRtBright = lowBw ? rtBrightLow : rtBright;
+  const activeRtBlurA = lowBw ? rtBlurLowA : rtBlurA;
+  const activeRtBlurB = lowBw ? rtBlurLowB : rtBlurB;
   renderer.setRenderTarget(activeRtScene);
   renderer.clear();
   renderer.render(scene, camera);
@@ -636,31 +645,31 @@ function render() {
 
   // pass 2: extração seletiva de brilho (neon ciano / carmesim)
   passBright.mat.uniforms.tDiffuse.value = activeRtScene.texture;
-  renderer.setRenderTarget(rtBright);
+  renderer.setRenderTarget(activeRtBright);
   renderer.render(passBright.scene, fsCam);
 
   // pass 3: blur dual-scale escalonado automaticamente por qScale
   const bloomDiv = qScale <= 0.72 ? 3 : 2;
   const bw = Math.max(2, size.x / bloomDiv), bh2 = Math.max(2, size.y / bloomDiv);
   const blurPasses = qScale >= VFX_CFG.bloom.qScalePasses2Min ? 2 : 1;
-  let src = rtBright;
+  let src = activeRtBright;
   for (let i = 0; i < blurPasses; i++) {
     passBlur.mat.uniforms.tDiffuse.value = src.texture;
     passBlur.mat.uniforms.uDir.value.set((1.0 + i) / bw, 0);
-    renderer.setRenderTarget(rtBlurA);
+    renderer.setRenderTarget(activeRtBlurA);
     renderer.render(passBlur.scene, fsCam);
-    passBlur.mat.uniforms.tDiffuse.value = rtBlurA.texture;
+    passBlur.mat.uniforms.tDiffuse.value = activeRtBlurA.texture;
     passBlur.mat.uniforms.uDir.value.set(0, (1.0 + i) / bh2);
-    renderer.setRenderTarget(rtBlurB);
+    renderer.setRenderTarget(activeRtBlurB);
     renderer.render(passBlur.scene, fsCam);
-    src = rtBlurB;
+    src = activeRtBlurB;
   }
 
-  let wideTex = rtBlurB.texture;
+  let wideTex = activeRtBlurB.texture;
   let wideW = VFX_CFG.bloom.wideWeight;
   if (qScale >= VFX_CFG.bloom.qScaleWideMin) {
     const ww = Math.max(2, size.x / 4), wh = Math.max(2, size.y / 4);
-    let wSrc = rtBlurB;
+    let wSrc = activeRtBlurB;
     for (let i = 0; i < 2; i++) {
       passBlur.mat.uniforms.tDiffuse.value = wSrc.texture;
       passBlur.mat.uniforms.uDir.value.set((1.8 + i * 1.1) / ww, 0);
@@ -696,7 +705,7 @@ function render() {
   // pass 4: composição (lente + aberração cromática dinâmica + bloom dual-scale + ACES leve)
   const u = passComp.mat.uniforms;
   u.tScene.value = activeRtScene.texture;
-  u.tBloom.value = rtBlurB.texture;
+  u.tBloom.value = activeRtBlurB.texture;
   u.tBloomWide.value = wideTex;
   u.uTightW.value = VFX_CFG.bloom.tightWeight;
   u.uWideW.value = wideW;
@@ -731,6 +740,9 @@ function resize() {
   rtBright.setSize(bw, bh);
   rtBlurA.setSize(bw, bh);
   rtBlurB.setSize(bw, bh);
+  rtBrightLow.setSize(bw, bh);
+  rtBlurLowA.setSize(bw, bh);
+  rtBlurLowB.setSize(bw, bh);
   rtBlurWideA.setSize(Math.max(2, Math.floor(dbs.x / 4)), Math.max(2, Math.floor(dbs.y / 4)));
   rtBlurWideB.setSize(Math.max(2, Math.floor(dbs.x / 4)), Math.max(2, Math.floor(dbs.y / 4)));
   ctx.pMat.uniforms.uScale.value = dbs.y * 0.24;

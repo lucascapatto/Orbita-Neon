@@ -1565,10 +1565,11 @@ function hitBoss(dmg, hx, hy, hz) {
     ctx.triggerHitstop(VFX_CFG.hitstop.bossKill);
     ctx.state.kills++;
     ctx.addScore(25000);
-    Sound.bomb();
+    Sound.bomb(ctx.panFromWorld(bossShip.position));
+    Sound.duck('bossKill');
     ctx.startVictoryDive();
   } else {
-    Sound.pickup();
+    Sound.pickup(ctx.panFromWorld(bossShip.position));
   }
 }
 
@@ -1602,10 +1603,10 @@ function fireBossBullet(homing) {
   _v1.copy(b.pos);
   if (homing) {
     emitParticle(_v1.x, _v1.y, _v1.z, fwd.x * ctx.rnd(4, 8), fwd.y * ctx.rnd(4, 8), fwd.z * ctx.rnd(4, 8), ctx.rnd(0.16, 0.3), ctx.rnd(1.0, 1.8), 1.0, 0.62, 0.22, 0, 1.6);
-    Sound.missile();
+    Sound.missile(ctx.panFromWorld(_v1));
   } else {
     emitParticle(_v1.x, _v1.y, _v1.z, fwd.x * ctx.rnd(3, 7), fwd.y * ctx.rnd(3, 7), fwd.z * ctx.rnd(3, 7), ctx.rnd(0.1, 0.22), ctx.rnd(0.8, 1.6), 1.0, 0.25, 0.25, 0, 2);
-    Sound.shoot(true);
+    Sound.shoot(true, ctx.panFromWorld(_v1));
   }
 }
 
@@ -2063,7 +2064,7 @@ function updateMissiles(dt) {
         m.alive = false; m.target = null; m.obj.visible = false;
         for (let k = 0; k < 28; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-8, 8), ctx.rnd(-6, 9), ctx.rnd(-8, 8), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.25, 0.55), 0.25, 0.1, 2);
         hitBoss(25, p.x, p.y, p.z);
-        Sound.boom(true);
+        Sound.boom(true, ctx.panFromWorld(p));
         ctx.addShake(0.60, p);
         ctx.triggerHitstop(VFX_CFG.hitstop.bossMissile);
         continue;
@@ -2088,7 +2089,7 @@ function updateMissiles(dt) {
       for (let k = 0; k < 26; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-8, 8), ctx.rnd(-6, 9), ctx.rnd(-8, 8), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.55, 0.9), 0.35, 0.1, 2);
       a.hp = Math.min(a.hp, 1);
       hitAsteroid(hit, p.x, p.y, p.z);
-      Sound.boom(true);
+      Sound.boom(true, ctx.panFromWorld(p));
       ctx.addShake(0.45, p);
       continue;
     }
@@ -2140,7 +2141,7 @@ function damageShip(dmg, fromPos) {
   ctx.addShake(1.0, fromPos);
   ctx.triggerHitstop(VFX_CFG.hitstop.shipHurt);
   ctx.state.combo = 0; ctx.state.comboT = 0;
-  Sound.hit();
+  Sound.hit(fromPos ? ctx.panFromWorld(fromPos) : 0);
   // faíscas no casco
   for (let k = 0; k < 16; k++) {
     emitParticle(ship.position.x, ship.position.y, ship.position.z, ctx.rnd(-9, 9), ctx.rnd(-5, 9), ctx.rnd(-9, 9), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.4, 0.8), 0.3, 0.2, 1.6);
@@ -2302,7 +2303,7 @@ function hitAsteroid(j, hx, hy, hz) {
     const gain = Math.round(T0.score * (1 + ctx.state.combo * 0.12));
     ctx.state.kills++;
     ctx.addScore(gain);
-    if (!bombing || ctx.state.time - bombSom > 0.12) { Sound.boom(T0 === AST_TIERS.big); if (bombing) bombSom = ctx.state.time; }
+    if (!bombing || ctx.state.time - bombSom > 0.12) { Sound.boom(T0 === AST_TIERS.big, ctx.panFromWorld(a.mesh.position)); if (bombing) bombSom = ctx.state.time; }
     if (!bombing) {
       ctx.addShake((T0 === AST_TIERS.big ? 0.35 : 0.25) + a.radius * 0.12, a.mesh.position);   // a bomba não vibra a tela
       if (T0 === AST_TIERS.big) ctx.triggerHitstop(VFX_CFG.hitstop.bigAst);
@@ -2312,7 +2313,7 @@ function hitAsteroid(j, hx, hy, hz) {
     if (T0.next) splitAsteroid(dir0, vel0, rad0, T0.next, shell0, a.vr, a.w, push.lengthSq() > 1e-4 ? push : null);
   } else {
     unbind(a);
-    Sound.pickup();
+    Sound.pickup(ctx.panFromWorld(a.mesh.position));
     for (let k = 0; k < 5; k++) emitParticle(hx, hy, hz, ctx.rnd(-5, 5), ctx.rnd(-4, 6), ctx.rnd(-5, 5), ctx.rnd(0.15, 0.4), ctx.rnd(0.5, 1.2), 1.0, 0.8, 0.5, 0.05, 2);
   }
 }
@@ -2341,7 +2342,7 @@ function updateBullets(dt) {
       kill(); bb.alive = false; bb.mesh.visible = false;
       const p = bb.pos;
       for (let k = 0; k < 14; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-5, 5), ctx.rnd(-3, 6), ctx.rnd(-5, 5), ctx.rnd(0.2, 0.5), ctx.rnd(0.7, 1.5), 1.0, 0.6, 0.25, 0.1, 1.6);
-      Sound.pickup();
+      Sound.pickup(ctx.panFromWorld(p));
     }
     if (!b.alive) continue;
     // o alvo mais próximo ao longo do trajeto

@@ -8,6 +8,7 @@ import {
   ACCEL_POW2,
   ACCEL_RATE1,
   ACCEL_RATE2,
+  AUDIO_CFG,
   LIM_COOL_T,
   AST_TIERS,
   AUTO_RAMP,
@@ -126,6 +127,14 @@ function addShake(amount, fromPos) {
       _shakeKick.add(_shakeDir);
     }
   }
+}
+// Vetor fixo para panning estéreo posicional (zero alocações por evento sonoro)
+const _panV = new T.Vector3();
+function panFromWorld(worldPos) {
+  if (!worldPos || !ctx.camera || typeof worldPos.x !== 'number') return 0;
+  _panV.copy(worldPos).project(ctx.camera);
+  if (_panV.z > 1) return 0;
+  return clamp(_panV.x * AUDIO_CFG.maxPan, -AUDIO_CFG.maxPan, AUDIO_CFG.maxPan);
 }
 try { state.best = parseInt(localStorage.getItem('horizonte_best') || '0', 10) || 0; } catch (e) { state.best = 0; }
 const SHELL_R = 7.5;                                         // raio da casca (unidades de jogo, antes da escala de tela)
@@ -1805,6 +1814,7 @@ function update(dt) {
     limitSizeF,
     objSizeF,
     openInfo,
+    panFromWorld,
     resetBossAI,
     rnd,
     setCamMode,
@@ -2047,7 +2057,7 @@ requestAnimationFrame(() => requestAnimationFrame(() => curtainTo(0, 900)));
 window.__HORIZONTE__ = {
   ripple: ctx.ripple, gameOver,
   state, shipState, asteroids: ctx.asteroids, input: ctx.input, bullets: ctx.bullets, ship: ctx.ship, camera: ctx.camera, startGame, setMode,
-  spawnAsteroid: ctx.spawnAsteroid, addScore, addShake, triggerHitstop, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
+  spawnAsteroid: ctx.spawnAsteroid, addScore, addShake, triggerHitstop, panFromWorld, Sound, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
   emitParticle: ctx.emitParticle, spawnGrains: ctx.spawnGrains,
   get qScale() { return ctx.qScale; }, set qScale(v) { ctx.qScale = v; ctx.resize(); },
   get shipPos() { return ctx.ship.position.clone(); },

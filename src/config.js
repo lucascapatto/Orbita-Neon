@@ -192,3 +192,36 @@ export const VFX_CFG = {
     dirKick: 0.42,
   },
 };
+
+// Parâmetros do mixer Web Audio mobile-safe (Fase 3)
+export const AUDIO_CFG = {
+  maxVoices: 12,
+  categoryLimits: {
+    laser: 3,
+    boom: 2,
+    hull: 2,
+    missile: 2,
+    emp: 1,
+    thruster: 1,
+    pickup: 2,
+    beep: 2,
+    ui: 2,
+  },
+  masterGain: 0.55,
+  sfxGain: 1.0,
+  droneBaseGain: 1.0,
+  maxPan: 0.85,
+  compressor: {
+    threshold: -14,
+    knee: 18,
+    ratio: 8,
+    attack: 0.003,
+    release: 0.16,
+  },
+  ducking: {
+    bigBoom: { depth: 0.28, hold: 0.16, release: 0.45 },
+    emp: { depth: 0.15, hold: 0.35, release: 0.70 },
+    shipHit: { depth: 0.32, hold: 0.14, release: 0.40 },
+    bossKill: { depth: 0.10, hold: 0.55, release: 0.90 },
+  },
+};

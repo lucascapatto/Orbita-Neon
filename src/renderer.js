@@ -163,7 +163,8 @@ const lensTex = makeTex(512, (x, s) => {
    ====================================================================== */
 const rtOpts = { minFilter: T.LinearFilter, magFilter: T.LinearFilter, format: T.RGBAFormat,
   type: isWebGL2 ? T.HalfFloatType : T.UnsignedByteType, depthBuffer: false };
-const rtScene = new T.WebGLRenderTarget(2, 2, Object.assign({}, rtOpts, { depthBuffer: true, samples: isWebGL2 ? 4 : 0 }));
+const rtScene = new T.WebGLRenderTarget(2, 2, Object.assign({}, rtOpts, { depthBuffer: true, samples: isWebGL2 ? 2 : 0 }));
+const rtSceneNoMsaa = new T.WebGLRenderTarget(2, 2, Object.assign({}, rtOpts, { depthBuffer: true, samples: 0 }));
 const rtBright = new T.WebGLRenderTarget(2, 2, rtOpts);
 const rtBlurA = new T.WebGLRenderTarget(2, 2, rtOpts);
 const rtBlurB = new T.WebGLRenderTarget(2, 2, rtOpts);
@@ -305,7 +306,7 @@ let skyStarMat, skyMidMat, skyFlareMat;
 
   // --- poeira de estrelas: milhares de pontos miúdos ---
   {
-    const N = 14000, BAND = 0.58;
+    const N = 6000, BAND = 0.58;
     const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
     const sz = new Float32Array(N), ph = new Float32Array(N);
     const c = new T.Color();
@@ -366,7 +367,7 @@ let skyStarMat, skyMidMat, skyFlareMat;
 
   // --- estrelas médias: pontos com halo suave ---
   {
-    const M = 800;
+    const M = 480;
     const pos = new Float32Array(M * 3), col = new Float32Array(M * 3);
     const sz = new Float32Array(M), ph = new Float32Array(M);
     const c = new T.Color();
@@ -576,12 +577,12 @@ let skyStarMat, skyMidMat, skyFlareMat;
 })();
 
 
-// Paralaxe profunda em 4 camadas (distante azul-profundo, estrelado médio, micro-partículas ciano e poeira próxima)
+// Paralaxe profunda em 4 camadas (otimizada para menor custo de vértice sem perder profundidade)
 const parallaxStars = [
-  [0.86, 1500, 520, 1.15, 0x6f8fd6, 0.52, 0.0],
-  [0.68, 1200, 410, 1.45, 0xa8c2f0, 0.66, 0.0],
-  [0.44, 700, 290, 1.85, 0x8ef2ff, 0.72, 0.14],
-  [0.22, 320, 185, 2.10, 0xd8f8ff, 0.42, 0.22],
+  [0.86, 750, 520, 1.25, 0x6f8fd6, 0.56, 0.0],
+  [0.68, 600, 410, 1.55, 0xa8c2f0, 0.68, 0.0],
+  [0.44, 420, 290, 1.90, 0x8ef2ff, 0.74, 0.14],
+  [0.22, 220, 185, 2.15, 0xd8f8ff, 0.45, 0.22],
 ].map(([f, n, R, size, color, baseOpacity, nitroBoost]) => {
   const p = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
@@ -623,8 +624,9 @@ function render() {
   const size = renderer.getDrawingBufferSize(_renderSize);
   if (skyStarMat) { const t = performance.now() * 0.001; skyStarMat.uniforms.uTime.value = t; skyMidMat.uniforms.uTime.value = t; skyFlareMat.uniforms.uTime.value = t; }
 
-  // pass 1: cena principal
-  renderer.setRenderTarget(rtScene);
+  // pass 1: cena principal (desativa MSAA automaticamente quando qScale <= 0.75)
+  const activeRtScene = qScale <= 0.75 ? rtSceneNoMsaa : rtScene;
+  renderer.setRenderTarget(activeRtScene);
   renderer.clear();
   renderer.render(scene, camera);
   sceneStats.calls = renderer.info.render.calls;
@@ -633,12 +635,13 @@ function render() {
   sceneStats.lines = renderer.info.render.lines;
 
   // pass 2: extração seletiva de brilho (neon ciano / carmesim)
-  passBright.mat.uniforms.tDiffuse.value = rtScene.texture;
+  passBright.mat.uniforms.tDiffuse.value = activeRtScene.texture;
   renderer.setRenderTarget(rtBright);
   renderer.render(passBright.scene, fsCam);
 
   // pass 3: blur dual-scale escalonado automaticamente por qScale
-  const bw = size.x / 2, bh2 = size.y / 2;
+  const bloomDiv = qScale <= 0.72 ? 3 : 2;
+  const bw = Math.max(2, size.x / bloomDiv), bh2 = Math.max(2, size.y / bloomDiv);
   const blurPasses = qScale >= VFX_CFG.bloom.qScalePasses2Min ? 2 : 1;
   let src = rtBright;
   for (let i = 0; i < blurPasses; i++) {
@@ -692,7 +695,7 @@ function render() {
 
   // pass 4: composição (lente + aberração cromática dinâmica + bloom dual-scale + ACES leve)
   const u = passComp.mat.uniforms;
-  u.tScene.value = rtScene.texture;
+  u.tScene.value = activeRtScene.texture;
   u.tBloom.value = rtBlurB.texture;
   u.tBloomWide.value = wideTex;
   u.uTightW.value = VFX_CFG.bloom.tightWeight;
@@ -720,12 +723,16 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   const dbs = renderer.getDrawingBufferSize(_renderSize);
+  const bloomDiv = qScale <= 0.72 ? 3 : 2;
+  const bw = Math.max(2, Math.floor(dbs.x / bloomDiv));
+  const bh = Math.max(2, Math.floor(dbs.y / bloomDiv));
   rtScene.setSize(dbs.x, dbs.y);
-  rtBright.setSize(Math.max(2, dbs.x / 2), Math.max(2, dbs.y / 2));
-  rtBlurA.setSize(Math.max(2, dbs.x / 2), Math.max(2, dbs.y / 2));
-  rtBlurB.setSize(Math.max(2, dbs.x / 2), Math.max(2, dbs.y / 2));
-  rtBlurWideA.setSize(Math.max(2, dbs.x / 4), Math.max(2, dbs.y / 4));
-  rtBlurWideB.setSize(Math.max(2, dbs.x / 4), Math.max(2, dbs.y / 4));
+  rtSceneNoMsaa.setSize(dbs.x, dbs.y);
+  rtBright.setSize(bw, bh);
+  rtBlurA.setSize(bw, bh);
+  rtBlurB.setSize(bw, bh);
+  rtBlurWideA.setSize(Math.max(2, Math.floor(dbs.x / 4)), Math.max(2, Math.floor(dbs.y / 4)));
+  rtBlurWideB.setSize(Math.max(2, Math.floor(dbs.x / 4)), Math.max(2, Math.floor(dbs.y / 4)));
   ctx.pMat.uniforms.uScale.value = dbs.y * 0.24;
   ctx.infallMat.uniforms.uScale.value = dbs.y * 0.24;
   ctx.computeView();

@@ -834,8 +834,8 @@ function makeVolcanicRock() {
     }
     return { p, edge, pit };
   };
-  // geometria: cada placa é um plano inclinado; sulco nas bordas
-  const g = new T.IcosahedronGeometry(1, 9);
+  // geometria: cada placa é um plano inclinado; sulco nas bordas (subdivisão 3 equilibra relevo e performance mobile)
+  const g = new T.IcosahedronGeometry(1, 3);
   const pos = g.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const v = new T.Vector3().fromBufferAttribute(pos, i).normalize();
@@ -880,15 +880,50 @@ function makeVolcanicRock() {
   return { geo: g, map: mk(cC), emissive: mk(eC) };
 }
 const rockPool = [];
-for (let i = 0; i < 5; i++) { const r = makeVolcanicRock(); rockPool.push(r); rockGeos.push(r.geo); }
+for (let i = 0; i < 5; i++) {
+  const r = makeVolcanicRock();
+  r.baseMat = new T.MeshStandardMaterial({
+    map: r.map, color: 0xffffff,
+    roughness: 0.68, metalness: 0.18, flatShading: true,
+    emissive: new T.Color(0xffffff), emissiveMap: r.emissive, emissiveIntensity: 0.98,
+  });
+  r.lavaMat = new T.MeshStandardMaterial({
+    map: r.map, color: 0xffffff,
+    roughness: 0.68, metalness: 0.18, flatShading: true,
+    emissive: new T.Color(0xffffff), emissiveMap: r.emissive, emissiveIntensity: 1.28,
+  });
+  rockPool.push(r);
+  rockGeos.push(r.geo);
+}
+const flashMatPool = Array.from({ length: 8 }, () => ({
+  busy: false,
+  mat: new T.MeshStandardMaterial({
+    map: rockPool[0].map, color: 0xffffff,
+    roughness: 0.68, metalness: 0.18, flatShading: true,
+    emissive: new T.Color(0xffffff), emissiveMap: rockPool[0].emissive, emissiveIntensity: 1.5,
+  }),
+}));
+function acquireFlashMat(rock) {
+  for (let i = 0; i < flashMatPool.length; i++) {
+    const slot = flashMatPool[i];
+    if (!slot.busy) {
+      slot.busy = true;
+      slot.mat.map = rock.map;
+      slot.mat.emissiveMap = rock.emissive;
+      slot.mat.needsUpdate = false;
+      return slot;
+    }
+  }
+  return null;
+}
+function releaseFlashMat(slot) {
+  if (slot) slot.busy = false;
+}
+const _remVel = new T.Vector3();
+const _hitPush = new T.Vector3();
 function makeRockMat(lava, small, geo) {
   const t = rockPool[Math.max(0, rockGeos.indexOf(geo))];
-  const heat = (lava ? ctx.rnd(1.15, 1.4) : ctx.rnd(0.85, 1.1)) * (small ? 0.8 : 1);
-  return new T.MeshStandardMaterial({
-    map: t.map, color: 0xffffff,
-    roughness: 0.68, metalness: 0.18, flatShading: true,
-    emissive: new T.Color(0xffffff), emissiveMap: t.emissive, emissiveIntensity: heat,
-  });
+  return lava ? t.lavaMat : t.baseMat;
 }
 function randomTangent(dir) {
   const t = new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1));
@@ -947,21 +982,23 @@ function spawnAsteroid(anywhere, opts) {
   if (velT.lengthSq() < 1e-6) velT = randomTangent(dir);
   velT.normalize();
   const hp = T0.hp;
-  const geo = rockGeos[(Math.random() * rockGeos.length) | 0];
+  const rockIdx = (Math.random() * rockPool.length) | 0;
+  const rock = rockPool[rockIdx];
+  const geo = rock.geo;
   const lava = Math.random() < 0.22;
-  const mat = makeRockMat(lava, false, geo);
+  const mat = lava ? rock.lavaMat : rock.baseMat;
   const mesh = new T.Mesh(geo, mat);
   mesh.scale.setScalar(0.01);
   mesh.position.copy(dir).multiplyScalar(Rs * shell);
   ctx.scene.add(mesh);
   const w = opts.w !== undefined ? opts.w : (Math.random() < 0.5 ? 1 : -1) * ctx.rnd(0.22, 0.46); // rad/s com sinal
   asteroids.push({
-    mesh, mat, radius, tier, shell, hp, maxHp: hp, dir, velT, w, vr: opts.vr !== undefined ? opts.vr : 0,
+    mesh, mat, baseMat: mat, rock, flashSlot: null, radius, tier, shell, hp, maxHp: hp, dir, velT, w, vr: opts.vr !== undefined ? opts.vr : 0,
     born: opts.born !== undefined ? opts.born : ctx.state.time,
     bound: !!opts.bound, home: shell,       // preso: fica na casca em que nasceu até levar uma colisão
     axis: new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize(),
     spin: ctx.rnd(-1.4, 1.4), flash: 0, lava, grow: 0, bumpT: -9,
-    baseEmissive: mat.emissiveIntensity, baseColor: mat.color.clone(),
+    baseEmissive: mat.emissiveIntensity,
   });
   return asteroids[asteroids.length - 1];
 }
@@ -1063,11 +1100,17 @@ function removeAsteroid(i, withBoom) {
         hot ? 1.0 : 0.9, hot ? ctx.rnd(0.35, 0.7) : 0.5, hot ? ctx.rnd(0.08, 0.35) : 0.42, 0.55, 1.1);
     }
     ctx.state.flash = Math.max(ctx.state.flash, 0.10 + a.radius * 0.03);
-    if (!bombing) { dustBurst(a); const v = a.velT.clone().multiplyScalar(a.w * ctx.astRate() * ctx.state.slow * a.shell * ctx.shellR());
-      puff(p, ctx.astRadius(a) * 1.6, v); }
+    if (!bombing) {
+      dustBurst(a);
+      _remVel.copy(a.velT).multiplyScalar(a.w * ctx.astRate() * ctx.state.slow * a.shell * ctx.shellR());
+      puff(p, ctx.astRadius(a) * 1.6, _remVel);
+    }
+  }
+  if (a.flashSlot) {
+    releaseFlashMat(a.flashSlot);
+    a.flashSlot = null;
   }
   ctx.scene.remove(a.mesh);
-  a.mat.dispose();
   asteroids.splice(i, 1);
 }
 function clearAsteroids() {
@@ -2177,11 +2220,18 @@ function updateAsteroids(dt) {
     if (a.flash > 0) {
       a.flash = Math.max(0, a.flash - dt * 5);
       if (a.flash > 0) {
-        a.mat.emissiveIntensity = a.baseEmissive + a.flash * 3.2;
-        a.mat.emissive.setRGB(1, 0.75 + a.flash * 0.2, 0.45 + a.flash * 0.5);
-      } else {
-        a.mat.emissiveIntensity = a.baseEmissive;
-        a.mat.emissive.setRGB(1, 1, 1);
+        if (!a.flashSlot && a.rock) {
+          a.flashSlot = acquireFlashMat(a.rock);
+          if (a.flashSlot) a.mesh.material = a.flashSlot.mat;
+        }
+        if (a.flashSlot) {
+          a.flashSlot.mat.emissiveIntensity = a.baseEmissive + a.flash * 3.2;
+          a.flashSlot.mat.emissive.setRGB(1, 0.75 + a.flash * 0.2, 0.45 + a.flash * 0.5);
+        }
+      } else if (a.flashSlot) {
+        a.mesh.material = a.baseMat;
+        releaseFlashMat(a.flashSlot);
+        a.flashSlot = null;
       }
     }
     // colisão com a nave (com a imunidade ligada, as duas naves atravessam as pedras sem dano)
@@ -2480,7 +2530,7 @@ function updateBombShell() {
 /* ---------- ondinhas: o que cai no buraco negro faz o horizonte ondular, como uma gota na água ---------- */
 const ripDir = Array.from({ length: RIP_N }, () => new T.Vector4(0, 0, 1, 99));   // direção do ponto de queda + idade
 const ripAmp = new Float32Array(RIP_N), ripT0 = new Float32Array(RIP_N).fill(-99);
-const ripMesh = new T.Mesh(new T.SphereGeometry(1.012, 96, 64), new T.ShaderMaterial({
+const ripMesh = new T.Mesh(new T.SphereGeometry(1.012, 48, 32), new T.ShaderMaterial({
   uniforms: { uHit: { value: ripDir }, uAmp: { value: ripAmp } },
   vertexShader: 'varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
   fragmentShader: `
@@ -2505,6 +2555,7 @@ const ripMesh = new T.Mesh(new T.SphereGeometry(1.012, 96, 64), new T.ShaderMate
   transparent: true, blending: T.AdditiveBlending, depthWrite: false,
 }));
 ripMesh.renderOrder = 7.5;
+ripMesh.visible = false;
 bh.add(ripMesh);
 const _rp = new T.Vector3();
 const ripLife = (amp) => 1.2 + 0.8 * amp;
@@ -2520,13 +2571,18 @@ function ripple(pos, amp) {
   bh.worldToLocal(_rp.copy(pos)).normalize();
   ripDir[k].set(_rp.x, _rp.y, _rp.z, 0);
   ripT0[k] = ctx.state.time; ripAmp[k] = amp; ripMesh.userData['a' + k] = amp;
+  ripMesh.visible = true;
 }
 function updateRipples() {
+  let anyActive = false;
   for (let i = 0; i < RIP_N; i++) {
     const age = ctx.state.time - ripT0[i], a = ripMesh.userData['a' + i] || 0, u = a ? age / ripLife(a) : 1;
     ripDir[i].w = age;
-    ripAmp[i] = u < 1 ? a * Math.pow(1 - u, 1.4) : 0;
+    const val = u < 1 ? a * Math.pow(1 - u, 1.4) : 0;
+    ripAmp[i] = val;
+    if (val > 0.001) anyActive = true;
   }
+  ripMesh.visible = anyActive;
 }
 
 

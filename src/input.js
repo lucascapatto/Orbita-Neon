@@ -348,7 +348,13 @@ const fireBtn = document.getElementById('fireBtn');
 fireBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); haptic('fire'); input.fire = true; if (!ctx.state.overheat) input.burst = true; });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => fireBtn.addEventListener(ev, (e) => { e.preventDefault(); input.fire = false; }));
 const isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window);
-if (isTouch) document.body.classList.add('touch');
+if (isTouch) {
+  document.body.classList.add('touch');
+  const onFirstTouchFs = () => {
+    if (ctx.tryAutoFullscreen) ctx.tryAutoFullscreen();
+  };
+  window.addEventListener('pointerdown', onFirstTouchFs, { once: true, passive: true });
+}
 
 
 const pad = { ax: 0, ay: 0, rx: 0, ry: 0, up: 0, down: 0, yl: 0, yr: 0, left: 0, right: 0, fire: false, prev: [] };

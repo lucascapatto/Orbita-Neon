@@ -37,17 +37,28 @@ export function createRenderer(ctx) {
 
 
 const canvas = document.getElementById('game');
-// quadro lógico fixo: tudo é desenhado em 390 x 844 e depois ampliado/reduzido por igual
-let FRAME_W = 390, FRAME_H = 844;
+// Dimensões dinâmicas acompanhando 100% da viewport real (portrait e landscape sem faixas pretas)
+let FRAME_W = window.innerWidth || document.documentElement.clientWidth || 390;
+let FRAME_H = window.innerHeight || document.documentElement.clientHeight || 844;
 let frameScale = 1;
 function fitFrame() {
-  const r = document.getElementById('safe').getBoundingClientRect();
-  frameScale = Math.max(0.01, Math.min(r.width / FRAME_W, r.height / FRAME_H));
-  const x = r.left + (r.width - FRAME_W * frameScale) / 2, y = r.top + (r.height - FRAME_H * frameScale) / 2;
-  document.getElementById('frame').style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + frameScale + ')';
+  const vv = window.visualViewport;
+  const w = Math.max(1, Math.round((vv ? vv.width : window.innerWidth) || document.documentElement.clientWidth || 390));
+  const h = Math.max(1, Math.round((vv ? vv.height : window.innerHeight) || document.documentElement.clientHeight || 844));
+  FRAME_W = w;
+  FRAME_H = h;
+  frameScale = 1;
+  const fr = document.getElementById('frame');
+  if (fr) {
+    fr.style.width = w + 'px';
+    fr.style.height = h + 'px';
+    fr.style.transform = 'none';
+  }
+  document.body.classList.toggle('baixo', h < 500 || (w > h && h < 620));
+  document.body.classList.toggle('landscape', w > h);
 }
-// resolução interna: acompanha o tamanho final do quadro, para não borrar quando ampliado
-const basePixelRatio = () => Math.min(2.5, Math.min(window.devicePixelRatio || 1, 1.6) * frameScale);
+// Resolução interna nítida respeitando teto mobile para manter 60 FPS
+const basePixelRatio = () => Math.min(2.0, window.devicePixelRatio || 1);
 fitFrame();
 const renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(basePixelRatio());
@@ -833,6 +844,7 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   const dbs = renderer.getDrawingBufferSize(_renderSize);
+  passComp.mat.uniforms.uAspect.value = dbs.x / Math.max(1, dbs.y);
   const bloomDiv = qScale <= 0.72 ? 3 : 2;
   const bw = Math.max(2, Math.floor(dbs.x / bloomDiv));
   const bh = Math.max(2, Math.floor(dbs.y / bloomDiv));
@@ -846,11 +858,21 @@ function resize() {
   rtBlurLowB.setSize(bw, bh);
   rtBlurWideA.setSize(Math.max(2, Math.floor(dbs.x / 4)), Math.max(2, Math.floor(dbs.y / 4)));
   rtBlurWideB.setSize(Math.max(2, Math.floor(dbs.x / 4)), Math.max(2, Math.floor(dbs.y / 4)));
-  ctx.pMat.uniforms.uScale.value = dbs.y * 0.24;
-  ctx.infallMat.uniforms.uScale.value = dbs.y * 0.24;
-  ctx.computeView();
+  if (ctx.pMat) ctx.pMat.uniforms.uScale.value = dbs.y * 0.24;
+  if (ctx.infallMat) ctx.infallMat.uniforms.uScale.value = dbs.y * 0.24;
+  if (ctx.computeView) ctx.computeView();
+}
+let _orientTimer = 0;
+function onOrientationResize() {
+  resize();
+  clearTimeout(_orientTimer);
+  _orientTimer = setTimeout(resize, 120);
 }
 window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', onOrientationResize);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', resize);
+}
 
 function getVfxDebug() {
   return {

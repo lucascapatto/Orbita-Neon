@@ -4,9 +4,9 @@
     --panel:rgba(8,12,22,.62);
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-  html,body{margin:0; height:100%; background:#050B1A; color:var(--ink); overflow:hidden;
+  html,body{margin:0; width:100%; height:100%; height:100dvh; background:#050B1A; color:var(--ink); overflow:hidden;
     font-family:"Inter","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
-    -webkit-font-smoothing:antialiased; user-select:none;}
+    -webkit-font-smoothing:antialiased; user-select:none; -webkit-text-size-adjust:100%; text-size-adjust:100%;}
   #game{position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:crosshair;}
   .layer{position:fixed; inset:0; pointer-events:none;}
   .hidden{display:none !important;}
@@ -23,7 +23,7 @@
   #hud.off{opacity:0;}
   .hud-head{display:flex; flex-direction:column; gap:10px;}
   .hud-top{display:grid; grid-template-columns:1fr auto 1fr; align-items:start; gap:12px;}
-  #bossHud{width:min(420px, 304.2px); align-self:center; display:flex; flex-direction:column; gap:5px; padding:7px 12px 8px;
+  #bossHud{width:min(360px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); align-self:center; display:flex; flex-direction:column; gap:5px; padding:7px 12px 8px;
     border-radius:14px; background:rgba(28,8,12,.68); border:1px solid rgba(255,70,70,.42);
     box-shadow:0 0 26px rgba(255,40,40,.22), inset 0 0 18px rgba(255,60,60,.10);
     -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px);}
@@ -35,7 +35,7 @@
     box-shadow:0 0 14px rgba(255,50,50,.85); transition:width .16s linear;}
   .stat{display:flex; flex-direction:column; gap:2px; line-height:1;}
   .stat span{font-size:10.5px; letter-spacing:.2em; color:var(--dim); font-weight:600;}
-  .stat b{font-size:clamp(20px,12.48px,34px); font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:.02em; text-shadow:0 0 18px rgba(255,150,70,.35);}
+  .stat b{font-size:clamp(20px, 4.2vw, 28px); font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:.02em; text-shadow:0 0 18px rgba(255,150,70,.35);}
   .stat.mid{text-align:center;}
   .stat.right{text-align:right; align-items:flex-end; grid-column:3;}
   .stat.right b{color:var(--cool); text-shadow:0 0 18px rgba(111,227,255,.4);}
@@ -222,15 +222,15 @@
     -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px);}
   #devPanel button:active{transform:scale(.96);}
   #devPanel button.on{background:rgba(34,110,72,.82); color:#f2fff8; border-color:rgba(150,255,200,.85); box-shadow:0 0 12px rgba(80,255,170,.30);}
-  #helpPanel{position:fixed; right:max(16px, 0px); bottom:max(16px, 0px);
-    z-index:14; width:min(330px, calc(390px - 32px)); padding:12px 14px; border-radius:14px; border:1px solid var(--line);
+  #helpPanel{position:fixed; right:max(16px, env(safe-area-inset-right, 0px)); bottom:max(16px, env(safe-area-inset-bottom, 0px));
+    z-index:14; width:min(330px, calc(100vw - 32px)); padding:12px 14px; border-radius:14px; border:1px solid var(--line);
     background:rgba(8,12,22,.86); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
     font-size:11.5px; color:#b9c6dc; letter-spacing:.05em; line-height:1.75; text-align:left; display:none;}
   #helpPanel.on{display:block;}
   #helpPanel b{color:#fff; font-weight:700;}
   #helpPanel .touch-only{display:none;}
   body.touch #helpPanel{right:auto; left:50%; transform:translateX(-50%);
-    bottom:max(272px, calc(0px + 246px)); width:min(330px, calc(390px - 28px));}
+    bottom:max(256px, calc(env(safe-area-inset-bottom, 0px) + 230px)); width:min(330px, calc(100vw - 28px));}
   body.touch #helpPanel .touch-only{display:block;}
   body.touch #helpPanel .kb-only{display:none;}
   #fireBtn{position:absolute; right:calc(max(20px, 0px) + 68px); bottom:max(30px, 0px);
@@ -253,7 +253,7 @@
   
   #shipPx{position:fixed; left:0; top:0; width:1px; height:1px; background:#fff4e0; display:none; pointer-events:none; z-index:5;}
   /* botões do menu centralizados no alto; tempo encostado à direita */
-  #utils, body.touch #utils{position:fixed; top:max(10px, 0px) !important; bottom:auto !important;
+  #utils, body.touch #utils{position:fixed; top:calc(env(safe-area-inset-top, 0px) + 10px) !important; bottom:auto !important;
     left:50% !important; right:auto !important; transform:translateX(-50%) !important; flex-direction:row;}
   body.playing:not(.touch) #hud .hud-top{padding-right:0;}
   #bossHud{margin-top:34px;}
@@ -278,13 +278,10 @@
   body.padoff #padBtn{opacity:.65;}
   body:not(.padoff) #hud{padding-bottom:max(230px, 0px);}
   
-  body:not(.padoff) #devPanel{max-height:max(120px, calc(844px - 340px)); overflow-y:auto; pointer-events:auto;}
+  body:not(.padoff) #devPanel{max-height:max(120px, calc(100dvh - 340px)); overflow-y:auto; pointer-events:auto;}
   
-  /* sem toque há cinco botões no topo: descem para não cobrir pontos e tempo */
-  body:not(.touch) #utils{top:50px !important;}
-  /* ---------- quadro fixo 390 x 844: ampliado ou reduzido por inteiro ---------- */
-  html,body{background:#000; -webkit-text-size-adjust:100%; text-size-adjust:100%;}
-  #frame{position:fixed; left:0; top:0; width:390px; height:844px; overflow:hidden; background:#050B1A; transform-origin:0 0;}
+  /* ---------- tela cheia responsiva 100vw × 100dvh (sem faixas pretas em portrait e landscape) ---------- */
+  #frame{position:fixed; inset:0; width:100vw; height:100vh; height:100dvh; overflow:hidden; background:#050B1A; transform:none;}
   #safe{position:fixed; top:env(safe-area-inset-top,0px); right:env(safe-area-inset-right,0px); bottom:env(safe-area-inset-bottom,0px); left:env(safe-area-inset-left,0px); visibility:hidden; pointer-events:none;}
 
   /* tema cabine neon */
@@ -514,20 +511,32 @@ body.dev #perfMeter{display:flex;}
 #perfMeter.warn{color:#ffd87a; border-color:rgba(255,216,122,.45);}
 #perfMeter.low{color:#ff7b89; border-color:rgba(255,95,115,.55);}
 
-/* ---------- Fase 4: safe-area-inset (notch / barra de gestos Android / PWA fullscreen) ---------- */
+/* ---------- Fase 4/5: safe-area-inset + layout responsivo (portrait e landscape) ---------- */
+#limBox{
+  position:absolute;
+  left:50%;
+  top:calc(env(safe-area-inset-top, 0px) + 112px);
+  width:min(220px, calc(100vw - 48px));
+  transform:translateX(-50%);
+}
 #hud{
-  padding-top:max(14px, env(safe-area-inset-top, 0px));
-  padding-right:max(16px, env(safe-area-inset-right, 0px));
-  padding-bottom:max(14px, env(safe-area-inset-bottom, 0px));
-  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-top:max(12px, calc(env(safe-area-inset-top, 0px) + 8px));
+  padding-right:max(16px, calc(env(safe-area-inset-right, 0px) + 12px));
+  padding-bottom:max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px));
+  padding-left:max(16px, calc(env(safe-area-inset-left, 0px) + 12px));
 }
-#utils{
-  top:max(12px, env(safe-area-inset-top, 0px));
-  right:max(12px, env(safe-area-inset-right, 0px));
+#utils, body.touch #utils{
+  top:calc(env(safe-area-inset-top, 0px) + 10px) !important;
+  left:50% !important;
+  right:auto !important;
+  bottom:auto !important;
+  transform:translateX(-50%) !important;
+  flex-direction:row;
 }
-body.touch #utils{
-  left:max(14px, env(safe-area-inset-left, 0px));
-  right:auto;
+@media (max-width: 540px){
+  body:not(.touch) #utils{
+    top:calc(env(safe-area-inset-top, 0px) + 48px) !important;
+  }
 }
 #devPanel{
   top:calc(env(safe-area-inset-top, 0px) + 116px);
@@ -572,10 +581,139 @@ body.touch #utils{
   left:calc(env(safe-area-inset-left, 0px) + 5px) !important;
 }
 body.touch #hud{
-  padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 266px);
+  padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 210px);
 }
 #perfMeter{
   top:calc(env(safe-area-inset-top, 0px) + 92px);
   left:calc(env(safe-area-inset-left, 0px) + 16px);
 }
+/* em tela cheia, deslocamento discreto acima da borda de gestos sem invadir a mira */
+body.fs #stick, body.fs #cross, body.fs #fireBtn, body.fs #orbBtn, body.fs #lockBtn,
+body.fs #bombBtn, body.fs #missileBtn, body.fs #nitroBtn, body.fs #btn3Btn, body.fs #btn4Btn{
+  translate:0 -20px !important;
+}
 
+/* celulares estreitos (<= 386px): evita colisão entre agrupamentos esquerdo e direito */
+@media (max-width: 386px){
+  #touch #stick, #touch #cross{width:100px; height:100px;}
+  #stick::before, #cross::before{left:34px !important; width:32px !important; height:100px !important;}
+  #stick::after, #cross::after{top:34px !important; width:100px !important; height:32px !important;}
+  #touch #fireBtn, #touch #bombBtn{width:64px !important; height:64px !important;}
+  #touch #fireBtn{right:calc(env(safe-area-inset-right, 0px) + 106px) !important;}
+  #touch #bombBtn{left:calc(env(safe-area-inset-left, 0px) + 106px) !important;}
+  #touch #missileBtn, #touch #lockBtn, #touch #btn3Btn, #touch #orbBtn, #touch #nitroBtn, #touch #btn4Btn{width:48px !important; height:48px !important;}
+  #touch #missileBtn{right:calc(env(safe-area-inset-right, 0px) + 100px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 78px) !important;}
+  #touch #lockBtn{left:calc(env(safe-area-inset-left, 0px) + 100px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 78px) !important;}
+  #touch #btn3Btn{right:calc(env(safe-area-inset-right, 0px) + 56px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 112px) !important;}
+  #touch #orbBtn{left:calc(env(safe-area-inset-left, 0px) + 56px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 112px) !important;}
+  #touch #nitroBtn{right:calc(env(safe-area-inset-right, 0px) + 4px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 110px) !important;}
+  #touch #btn4Btn{left:calc(env(safe-area-inset-left, 0px) + 4px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 110px) !important;}
+}
+
+/* modo horizontal (landscape / altura compacta): HUD enxuto e clusters laterais com mira livre */
+body.baixo #hud{
+  padding-top:max(8px, calc(env(safe-area-inset-top, 0px) + 6px));
+  padding-right:max(18px, calc(env(safe-area-inset-right, 0px) + 14px));
+  padding-bottom:max(8px, calc(env(safe-area-inset-bottom, 0px) + 6px));
+  padding-left:max(18px, calc(env(safe-area-inset-left, 0px) + 14px));
+}
+body.baixo #utils, body.baixo.touch #utils{
+  top:calc(env(safe-area-inset-top, 0px) + 8px) !important;
+}
+body.baixo #bossHud{
+  margin-top:8px;
+  padding:5px 10px 6px;
+  width:min(300px, calc(100vw - 260px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+}
+body.baixo #limBox{
+  top:calc(env(safe-area-inset-top, 0px) + 64px);
+}
+body.baixo #combo{
+  top:calc(env(safe-area-inset-top, 0px) + 56px);
+  font-size:14px;
+}
+body.baixo #perfMeter{
+  top:calc(env(safe-area-inset-top, 0px) + 56px);
+  left:calc(env(safe-area-inset-left, 0px) + 18px);
+}
+body.baixo #devPanel{
+  top:calc(env(safe-area-inset-top, 0px) + 80px);
+  left:calc(env(safe-area-inset-left, 0px) + 18px);
+  right:calc(env(safe-area-inset-right, 0px) + 18px);
+  max-height:none;
+}
+body.baixo #cfgPanel{
+  top:calc(env(safe-area-inset-top, 0px) + 52px);
+  max-height:calc(100dvh - 64px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+body.baixo #helpPanel, body.baixo.touch #helpPanel{
+  top:calc(env(safe-area-inset-top, 0px) + 54px);
+  bottom:auto;
+  left:50%;
+  right:auto;
+  transform:translateX(-50%);
+  max-height:calc(100dvh - 76px);
+  overflow-y:auto;
+}
+body.baixo .overlay{
+  padding:14px max(20px, env(safe-area-inset-right, 0px)) 14px max(20px, env(safe-area-inset-left, 0px));
+}
+body.baixo #menu h1.title{
+  margin:10px 0 4px;
+  font-size:clamp(28px, 6.2vh, 48px);
+}
+body.baixo .sub{margin:0 0 10px;}
+body.baixo .pitch{margin:0 auto 12px; font-size:13px; line-height:1.45;}
+body.baixo .keys{margin:0 auto 14px; gap:4px 12px;}
+body.baixo .btn{padding:12px 26px;}
+body.baixo .best{margin-top:10px;}
+body.baixo.touch #hud{
+  padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 12px);
+}
+body.baixo #touch #stick, body.baixo #touch #cross{
+  width:104px; height:104px;
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 12px);
+}
+body.baixo #touch #stick{left:calc(env(safe-area-inset-left, 0px) + 14px);}
+body.baixo #touch #cross{right:calc(env(safe-area-inset-right, 0px) + 14px);}
+body.baixo #stick::before, body.baixo #cross::before{left:36px !important; width:32px !important; height:104px !important;}
+body.baixo #stick::after, body.baixo #cross::after{top:36px !important; width:104px !important; height:32px !important;}
+body.baixo #touch #fireBtn, body.baixo #touch #bombBtn{
+  width:68px !important; height:68px !important;
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 14px) !important;
+}
+body.baixo #touch #fireBtn{right:calc(env(safe-area-inset-right, 0px) + 128px) !important;}
+body.baixo #touch #bombBtn{left:calc(env(safe-area-inset-left, 0px) + 128px) !important;}
+body.baixo #touch #missileBtn, body.baixo #touch #lockBtn,
+body.baixo #touch #btn3Btn, body.baixo #touch #orbBtn,
+body.baixo #touch #nitroBtn, body.baixo #touch #btn4Btn{
+  width:48px !important; height:48px !important;
+}
+body.baixo #touch #missileBtn{
+  right:calc(env(safe-area-inset-right, 0px) + 126px) !important;
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 92px) !important;
+}
+body.baixo #touch #lockBtn{
+  left:calc(env(safe-area-inset-left, 0px) + 126px) !important;
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 92px) !important;
+}
+body.baixo #touch #btn3Btn{
+  right:calc(env(safe-area-inset-right, 0px) + 70px) !important;
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 126px) !important;
+}
+body.baixo #touch #orbBtn{
+  left:calc(env(safe-area-inset-left, 0px) + 70px) !important;
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 126px) !important;
+}
+body.baixo #touch #nitroBtn{
+  right:calc(env(safe-area-inset-right, 0px) + 14px) !important;
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 126px) !important;
+}
+body.baixo #touch #btn4Btn{
+  left:calc(env(safe-area-inset-left, 0px) + 14px) !important;
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 126px) !important;
+}
+body.baixo.fs #stick, body.baixo.fs #cross, body.baixo.fs #fireBtn, body.baixo.fs #orbBtn, body.baixo.fs #lockBtn,
+body.baixo.fs #bombBtn, body.baixo.fs #missileBtn, body.baixo.fs #nitroBtn, body.baixo.fs #btn3Btn, body.baixo.fs #btn4Btn{
+  translate:0 -10px !important;
+}

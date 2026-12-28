@@ -1126,7 +1126,7 @@ function drawAim(dt, playing) {
   if (shipState.lockT) {                       // marcação própria da trava: losango verde duplo
     _hudP.copy(tgtObj(shipState.lockT).position).project(ctx.camera);
     if (_hudP.z <= 1) {
-      const bx = ctx.canvas.getBoundingClientRect(), k = bx.width / 400;
+      const bx = ctx.canvas.getBoundingClientRect(), k = Math.min(bx.width, bx.height) / 400;
       const x = bx.left + (_hudP.x + 1) / 2 * bx.width, y = bx.top + (1 - _hudP.y) / 2 * bx.height;
       g.strokeStyle = '#5dff8a'; g.lineWidth = 2 * k;
       for (const r of [22 * k]) { g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.stroke(); }
@@ -1843,6 +1843,7 @@ function update(dt) {
     toggleMute,
     togglePause,
     triggerHitstop,
+    tryAutoFullscreen,
     ui,
     view,
     wscale,
@@ -1876,53 +1877,13 @@ function update(dt) {
 {
   const box = document.getElementById('pauseOpts');
   ['tiltBtn', 'invBtn', 'padBtn', 'sensorBtn'].forEach((id) => { const el = document.getElementById(id); if (el) box.appendChild(el); });
-  // tela cheia: usa a API do navegador; o texto acompanha também a saída pelo gesto/Esc
-  const fsBtn = document.createElement('button');
-  fsBtn.type = 'button'; fsBtn.id = 'fsBtn'; fsBtn.style.gridColumn = '1 / -1';
-  box.appendChild(fsBtn);
-  const de = document.documentElement;
-  const fsPedir = de.requestFullscreen || de.webkitRequestFullscreen;
-  const fsSair = document.exitFullscreen || document.webkitExitFullscreen;
   const fsAtivo = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-  const fsTexto = () => {
-    fsBtn.textContent = '⛶ TELA CHEIA: ' + (fsAtivo() ? 'SIM' : 'NÃO');
-    fsBtn.setAttribute('aria-pressed', String(fsAtivo()));
+  const fsSync = () => {
     document.body.classList.toggle('fs', fsAtivo());
-  };
-  const fsFalhou = () => { fsBtn.textContent = '⛶ TELA CHEIA INDISPONÍVEL'; };
-  fsBtn.addEventListener('click', () => {
-    fsBtn.blur();
-    try {
-      const fn = fsAtivo() ? fsSair : fsPedir;
-      if (!fn) { fsFalhou(); return; }
-      const p = fn.call(fsAtivo() ? document : de);
-      if (p && p.catch) p.catch(fsFalhou);
-    } catch (err) { fsFalhou(); }
-  });
-  ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, () => { fsTexto(); ctx.fitFrame(); }));
-  fsTexto();
-  // ---- formato da tela: VERTICAL, HORIZONTAL ou TELA (altura do vertical x largura do horizontal)
-  const MODOS = [['VERTICAL', 390, 844], ['HORIZONTAL', 844, 390], ['TELA', 844, 844], ['WIDESCREEN', 844, 475]];
-  let modo = 0;
-  try { const v = localStorage.getItem('orbita_formato'); if (v !== null && MODOS[+v]) modo = +v; } catch (e) {}
-  const modoBtn = document.createElement('button');
-  modoBtn.type = 'button'; modoBtn.id = 'modoBtn'; modoBtn.style.gridColumn = '1 / -1';
-  box.appendChild(modoBtn);
-  const modoAplica = () => {
-    const [nome, w, h] = MODOS[modo];
-    ctx.FRAME_W = w; ctx.FRAME_H = h;
-    const q = document.getElementById('frame');
-    q.style.width = w + 'px'; q.style.height = h + 'px';
-    document.body.classList.toggle('baixo', h < 500);
-    modoBtn.textContent = '▭ FORMATO: ' + nome;
     ctx.resize();
   };
-  modoBtn.addEventListener('click', () => {
-    modo = (modo + 1) % MODOS.length;
-    try { localStorage.setItem('orbita_formato', String(modo)); } catch (e) {}
-    modoBtn.blur(); modoAplica();
-  });
-  setTimeout(modoAplica, 0);                       // depois que o renderizador estiver pronto
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, fsSync));
+  document.body.classList.toggle('fs', fsAtivo());
   // ---- atmosfera (só visual): mais concentrada no buraco negro e dissipando suavemente até a casca-limite externa
   const ATM_H = 16.0;                                // altura de escala ampliada para envolver suavemente as 30 cascas
   const ATM_TOPO = SHELL_R * view.ns * LIMIT_OUT;    // exatamente até a última casca-limite externa (13 × 7,5 = 97,5 u)
@@ -2044,8 +2005,23 @@ function loop() {
   ctx.render();
 }
 
+/* ---------- tela cheia automática silenciosa (sem botão extra) ---------- */
+let autoFsTried = false;
+function tryAutoFullscreen() {
+  if (autoFsTried) return;
+  autoFsTried = true;
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
+    const de = document.documentElement;
+    const fn = de.requestFullscreen || de.webkitRequestFullscreen;
+    if (!fn) return;
+    const p = fn === de.requestFullscreen ? fn.call(de, { navigationUI: 'hide' }) : fn.call(de);
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (err) { /* navegador bloqueou ou não suporta */ }
+}
+
 /* ---------- botões ---------- */
-$('startBtn').addEventListener('click', startGameFaded);
+$('startBtn').addEventListener('click', () => { tryAutoFullscreen(); startGameFaded(); });
 function openInfo(open) {
   const ie = document.getElementById('info');
   ie.classList.toggle('hidden', !open);
@@ -2055,7 +2031,7 @@ function openInfo(open) {
 }
 $('infoBtn').addEventListener('click', () => openInfo(true));
 $('infoBack').addEventListener('click', () => openInfo(false));
-$('againBtn').addEventListener('click', startGameFaded);
+$('againBtn').addEventListener('click', () => { tryAutoFullscreen(); startGameFaded(); });
 $('resumeBtn').addEventListener('click', () => setMode('playing'));
 ui.muteBtn.addEventListener('click', toggleMute);
 { const pb = document.getElementById('pauseBtn'); if (pb) pb.addEventListener('click', () => { togglePause(); pb.blur(); }); }

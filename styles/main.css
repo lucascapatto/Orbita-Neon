@@ -4,14 +4,16 @@
     --panel:rgba(8,12,22,.62);
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-  html,body{margin:0; width:100%; height:100%; height:100dvh; background:#050B1A; color:var(--ink); overflow:hidden;
+  html,body{position:fixed; inset:0; width:100%; height:100%; margin:0; padding:0; max-width:none; max-height:none; aspect-ratio:auto; transform:none;
+    background:#020612; color:var(--ink); overflow:hidden;
     font-family:"Inter","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
     -webkit-font-smoothing:antialiased; user-select:none; -webkit-text-size-adjust:100%; text-size-adjust:100%;}
-  #game{position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:crosshair;}
+  #game{position:fixed; inset:0; width:100%; height:100%; margin:0; padding:0; max-width:none; max-height:none; aspect-ratio:auto; transform:none;
+    display:block; touch-action:none; cursor:crosshair;}
   .layer{position:fixed; inset:0; pointer-events:none;}
   .hidden{display:none !important;}
-  /* cortina preta de esmaecimento entre a tela inicial, a partida e o resultado */
-  #curtain{position:fixed; inset:0; background:#050B1A; z-index:60; opacity:1; pointer-events:none; will-change:opacity;}
+  /* cortina de esmaecimento entre a tela inicial, a partida e o resultado */
+  #curtain{position:fixed; inset:0; background:#020612; z-index:60; opacity:1; pointer-events:none; will-change:opacity;}
   #over.pending{opacity:0;}
   /* modo câmera (dev): o jogo fica pausado, o quadro de pausa sai da frente e a câmera é livre */
   body.cam #pause{display:none !important;}
@@ -280,9 +282,9 @@
   
   body:not(.padoff) #devPanel{max-height:max(120px, calc(100dvh - 340px)); overflow-y:auto; pointer-events:auto;}
   
-  /* ---------- tela cheia responsiva 100vw × 100dvh (sem faixas pretas em portrait e landscape) ---------- */
-  #frame{position:fixed; inset:0; width:100vw; height:100vh; height:100dvh; overflow:hidden; background:#050B1A; transform:none;}
-  #safe{position:fixed; top:env(safe-area-inset-top,0px); right:env(safe-area-inset-right,0px); bottom:env(safe-area-inset-bottom,0px); left:env(safe-area-inset-left,0px); visibility:hidden; pointer-events:none;}
+  /* ---------- tela cheia responsiva (sem faixas pretas no Samsung Browser / Android) ---------- */
+  #frame{position:fixed; inset:0; width:100%; height:100%; margin:0; padding:0; max-width:none; max-height:none; aspect-ratio:auto; transform:none; overflow:hidden; background:#020612;}
+  #safe{position:fixed; inset:0; width:100%; height:100%; margin:0; padding:0; visibility:hidden; pointer-events:none;}
 
   /* tema cabine neon */
   #fireBtn,#bombBtn,#missileBtn,#nitroBtn{flex-direction:column;gap:4px;font-family:ui-monospace,Menlo,monospace;color:#eaffff;letter-spacing:.06em;

@@ -2,9 +2,6 @@
 // Todos os valores abaixo foram extraídos fielmente de Orbita_Neon_v111_teste.html
 // para garantir 100% de paridade na jogabilidade, física, colisões e IA.
 
-export const FRAME_BASE_W = 390;
-export const FRAME_BASE_H = 844;
-
 export const TAU = Math.PI * 2;
 export const MAX_SCORE = 999999;                       // teto da pontuação (seis dígitos)
 export const LEVELS = 5;                               // estágios de dificuldade ao longo da pontuação máxima (nível 5 = massa máxima)

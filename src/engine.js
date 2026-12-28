@@ -1876,6 +1876,7 @@ function update(dt) {
 // opções que saíram da tela de jogo e foram para o menu de pausa
 {
   const box = document.getElementById('pauseOpts');
+  try { localStorage.removeItem('orbita_formato'); } catch (e) {}
   ['tiltBtn', 'invBtn', 'padBtn', 'sensorBtn'].forEach((id) => { const el = document.getElementById(id); if (el) box.appendChild(el); });
   const fsAtivo = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
   const fsSync = () => {
@@ -2093,15 +2094,30 @@ window.__HORIZONTE__ = {
   bossState, bossBullets: ctx.bossBullets, spawnBoss: ctx.spawnBoss, hitBoss: ctx.hitBoss, clearBoss: ctx.clearBoss, updateBoss: ctx.updateBoss, updateBossBullets: ctx.updateBossBullets, updateBullets: ctx.updateBullets, fireBossBullet: ctx.fireBossBullet, fireBossSeeker: ctx.fireBossSeeker, resetBossAI,
 };
 
-// Registro seguro do Service Worker offline-first (Fase 4: PWA / TWA)
+// Registro seguro do Service Worker offline-first (Fase 4/6: atualização imediata PWA / TWA)
 if (
   typeof navigator !== 'undefined' &&
   'serviceWorker' in navigator &&
   typeof location !== 'undefined' &&
   (location.protocol === 'https:' || location.protocol === 'http:')
 ) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || swReloaded) return;
+    swReloaded = true;
+    location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./service-worker.js', { scope: './' }).catch(() => {});
+    navigator.serviceWorker
+      .register('./service-worker.js', { scope: './', updateViaCache: 'none' })
+      .then((reg) => {
+        reg.update().catch(() => {});
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') reg.update().catch(() => {});
+        });
+      })
+      .catch(() => {});
   });
 }
 

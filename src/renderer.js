@@ -42,18 +42,18 @@ let FRAME_W = window.innerWidth || document.documentElement.clientWidth || 390;
 let FRAME_H = window.innerHeight || document.documentElement.clientHeight || 844;
 let frameScale = 1;
 function fitFrame() {
-  const vv = window.visualViewport;
-  const w = Math.max(1, Math.round((vv ? vv.width : window.innerWidth) || document.documentElement.clientWidth || 390));
-  const h = Math.max(1, Math.round((vv ? vv.height : window.innerHeight) || document.documentElement.clientHeight || 844));
+  const fr = document.getElementById('frame');
+  if (fr) {
+    fr.style.width = '';
+    fr.style.height = '';
+    fr.style.transform = 'none';
+  }
+  const frRect = fr ? fr.getBoundingClientRect() : null;
+  const w = Math.max(1, Math.round(Math.max(window.innerWidth || 0, document.documentElement.clientWidth || 0, frRect ? frRect.width : 0)));
+  const h = Math.max(1, Math.round(Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0, frRect ? frRect.height : 0)));
   FRAME_W = w;
   FRAME_H = h;
   frameScale = 1;
-  const fr = document.getElementById('frame');
-  if (fr) {
-    fr.style.width = w + 'px';
-    fr.style.height = h + 'px';
-    fr.style.transform = 'none';
-  }
   document.body.classList.toggle('baixo', h < 500 || (w > h && h < 620));
   document.body.classList.toggle('landscape', w > h);
 }
@@ -862,14 +862,18 @@ function resize() {
   if (ctx.infallMat) ctx.infallMat.uniforms.uScale.value = dbs.y * 0.24;
   if (ctx.computeView) ctx.computeView();
 }
-let _orientTimer = 0;
+let _orientTimer1 = 0;
+let _orientTimer2 = 0;
 function onOrientationResize() {
   resize();
-  clearTimeout(_orientTimer);
-  _orientTimer = setTimeout(resize, 120);
+  clearTimeout(_orientTimer1);
+  clearTimeout(_orientTimer2);
+  _orientTimer1 = setTimeout(resize, 120);
+  _orientTimer2 = setTimeout(resize, 350);
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', onOrientationResize);
+window.addEventListener('pageshow', resize);
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', resize);
 }

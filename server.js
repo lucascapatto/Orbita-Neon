@@ -117,7 +117,9 @@ function getCacheHeaders(requestPath) {
     requestPath === '/' ||
     requestPath === '/index.html' ||
     requestPath === '/manifest.json' ||
-    requestPath === '/.well-known/assetlinks.json'
+    requestPath === '/.well-known/assetlinks.json' ||
+    requestPath.startsWith('/styles/') ||
+    requestPath.startsWith('/src/')
   ) {
     return {
       'Cache-Control': 'no-cache',

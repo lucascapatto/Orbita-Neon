@@ -1,7 +1,7 @@
 // Órbita Neon — Service Worker offline-first (Fase 4: PWA / TWA)
 // Pré-carrega todos os módulos, estilos, Three.js local, áudios e ícones para execução 100% offline.
 
-const CACHE_NAME = 'orbita-neon-v5';
+const CACHE_NAME = 'orbita-neon-v6';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -25,7 +25,15 @@ const PRECACHE_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(
+          PRECACHE_ASSETS.map((asset) =>
+            cache.add(new Request(asset, { cache: 'reload' }))
+          )
+        )
+      )
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -48,26 +56,35 @@ self.addEventListener('fetch', (event) => {
   // Digital Asset Links (TWA) deve sempre consultar a rede, fora do cache do SW
   if (url.pathname.startsWith('/.well-known/')) return;
 
-  // Navegação: cache-first com fallback para index.html offline
-  if (req.mode === 'navigate') {
+  const isFreshCode =
+    req.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/index.html' ||
+    url.pathname === '/manifest.json' ||
+    url.pathname.startsWith('/styles/') ||
+    url.pathname.startsWith('/src/');
+
+  // HTML, manifesto, estilos e módulos ES: network-first para evitar cache preso (ex.: Samsung Browser)
+  if (isFreshCode) {
     event.respondWith(
-      caches.match(req).then((cached) => {
-        if (cached) return cached;
-        return fetch(req)
-          .then((res) => {
-            if (res && res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-            }
-            return res;
-          })
-          .catch(() => caches.match('./index.html'));
-      })
+      fetch(req, { cache: 'no-cache' })
+        .then((res) => {
+          if (res && res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() =>
+          caches.match(req).then((cached) =>
+            cached || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)
+          )
+        )
     );
     return;
   }
 
-  // Assets estáticos: cache-first com atualização em rede se não estiver em cache
+  // Assets estáticos pesados (/vendor/, /assets/): cache-first com fallback de rede
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;

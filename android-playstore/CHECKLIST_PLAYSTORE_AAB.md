@@ -6,7 +6,7 @@ Este guia reúne o passo a passo completo para empacotar o **Órbita Neon** em u
 
 ## 1. Hospedagem HTTPS e PWA
 
-- [ ] Publicar a build web (`index.html`, `manifest.json`, `service-worker.js`, `styles/`, `vendor/`, `src/`, `assets/`) em um domínio **HTTPS** válido (ex.: GitHub Pages, Cloudflare Pages, Netlify ou Vercel).
+- [x] Publicar a build web (`index.html`, `manifest.json`, `service-worker.js`, `styles/`, `vendor/`, `src/`, `assets/`) em um domínio **HTTPS** válido: publicado no Google Cloud Run em `https://orbita-neon.cloud.run`.
 - [ ] Confirmar no Chrome DevTools → **Application → Manifest** que não há erros e os ícones `192×192`, `512×512` e `maskable 512×512` carregam corretamente.
 - [ ] Confirmar em **Application → Service Workers** que `service-worker.js` está `activated and is running` e funciona offline após o primeiro carregamento.
 - [ ] Validar pontuação de PWA / performance em celular real (verificar `#perfMeter` ligando o botão `INFO`).
@@ -19,7 +19,7 @@ Este guia reúne o passo a passo completo para empacotar o **Órbita Neon** em u
   ```bash
   npm install -g @bubblewrap/cli
   ```
-- [ ] Substituir `SEU-DOMINIO-HTTPS-AQUI.example.com` em `android-playstore/twa-manifest.json` pelo domínio HTTPS real.
+- [x] Substituir `SEU-DOMINIO-HTTPS-AQUI.example.com` em `android-playstore/twa-manifest.json` pelo domínio HTTPS real (`orbita-neon.cloud.run`).
 - [ ] Gerar ou reutilizar uma **keystore de produção** (guarde em local seguro com backup — nunca commite `.keystore` no Git):
   ```bash
   keytool -genkeypair -v -keystore android.keystore -alias orbita-neon \
@@ -30,8 +30,8 @@ Este guia reúne o passo a passo completo para empacotar o **Órbita Neon** em u
   keytool -list -v -keystore android.keystore -alias orbita-neon
   ```
 - [ ] Colar o SHA-256 em `android-playstore/assetlinks.json` (substituindo o valor de exemplo) e publicar o arquivo em:
-  `https://SEU-DOMINIO-HTTPS-AQUI/.well-known/assetlinks.json`
-  *(O servidor precisa retornar `Content-Type: application/json` e HTTP 200 sem redirecionamentos.)*
+  `https://orbita-neon.cloud.run/.well-known/assetlinks.json`
+  *(O `server.js` já está preparado para servir `.well-known/assetlinks.json` na raiz do repositório com `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-cache` e HTTP 200 assim que o arquivo for adicionado e republicado.)*
 
 ---
 

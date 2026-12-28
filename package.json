@@ -1,0 +1,13 @@
+{
+  "name": "orbita-neon",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Servidor estático PWA de produção para Órbita Neon no Google Cloud Run",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}

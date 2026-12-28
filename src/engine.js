@@ -1878,13 +1878,53 @@ function update(dt) {
   const box = document.getElementById('pauseOpts');
   try { localStorage.removeItem('orbita_formato'); } catch (e) {}
   ['tiltBtn', 'invBtn', 'padBtn', 'sensorBtn'].forEach((id) => { const el = document.getElementById(id); if (el) box.appendChild(el); });
+  const fsBtn = document.getElementById('fsBtn');
   const fsAtivo = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-  const fsSync = () => {
-    document.body.classList.toggle('fs', fsAtivo());
-    ctx.resize();
+  let fsResizeTimer = 0;
+  let fsErrTimer = 0;
+  const fsSync = (doResize) => {
+    const ativo = fsAtivo();
+    document.body.classList.toggle('fs', ativo);
+    if (fsBtn) {
+      clearTimeout(fsErrTimer);
+      fsBtn.textContent = ativo ? '⛶ SAIR DA TELA CHEIA' : '⛶ TELA CHEIA';
+      fsBtn.setAttribute('aria-pressed', String(ativo));
+      fsBtn.title = ativo ? 'Sair da tela cheia' : 'Entrar em tela cheia';
+    }
+    if (doResize) {
+      ctx.resize();
+      clearTimeout(fsResizeTimer);
+      fsResizeTimer = setTimeout(ctx.resize, 120);
+    }
   };
-  ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, fsSync));
-  document.body.classList.toggle('fs', fsAtivo());
+  const fsFalhou = () => {
+    if (!fsBtn) return;
+    fsBtn.textContent = '⛶ TELA CHEIA INDISPONÍVEL';
+    clearTimeout(fsErrTimer);
+    fsErrTimer = setTimeout(() => fsSync(false), 2200);
+  };
+  const toggleFullscreen = () => {
+    if (fsBtn) fsBtn.blur();
+    try {
+      if (fsAtivo()) {
+        const sair = document.exitFullscreen || document.webkitExitFullscreen;
+        if (!sair) { fsFalhou(); return; }
+        const p = sair.call(document);
+        if (p && typeof p.catch === 'function') p.catch(fsFalhou);
+      } else {
+        const de = document.documentElement;
+        const entrar = de.requestFullscreen || de.webkitRequestFullscreen;
+        if (!entrar) { fsFalhou(); return; }
+        const p = entrar === de.requestFullscreen ? entrar.call(de, { navigationUI: 'hide' }) : entrar.call(de);
+        if (p && typeof p.catch === 'function') p.catch(fsFalhou);
+      }
+    } catch (err) {
+      fsFalhou();
+    }
+  };
+  if (fsBtn) fsBtn.addEventListener('click', toggleFullscreen);
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, () => fsSync(true)));
+  fsSync(false);
   // ---- atmosfera (só visual): mais concentrada no buraco negro e dissipando suavemente até a casca-limite externa
   const ATM_H = 16.0;                                // altura de escala ampliada para envolver suavemente as 30 cascas
   const ATM_TOPO = SHELL_R * view.ns * LIMIT_OUT;    // exatamente até a última casca-limite externa (13 × 7,5 = 97,5 u)
@@ -1926,6 +1966,7 @@ function update(dt) {
   const atmBtn = document.createElement('button');
   atmBtn.type = 'button'; atmBtn.id = 'atmBtn'; atmBtn.style.gridColumn = '1 / -1';
   box.appendChild(atmBtn);
+  if (fsBtn) box.appendChild(fsBtn);
   const atmAplica = () => {
     const rh = R_FIXO * view.ns;
     const ro = SHELL_R * view.ns * LIMIT_OUT;

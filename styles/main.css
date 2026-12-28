@@ -340,6 +340,8 @@
   #pauseOpts > #sensorBtn::after{content:"◎ SENSORES: SIM"; font-size:12px;}
   #pauseOpts > #sensorBtn.off::after{content:"◎ SENSORES: NÃO";}
   #pauseOpts > #sensorBtn.off{text-decoration:none;}
+  #pauseOpts > #fsBtn{grid-column:1 / -1;}
+  #pauseOpts > #fsBtn[aria-pressed="true"]{color:#fff; border-color:#5fd0ff; background:rgba(20,70,95,.75);}
   /* configurações: botão só na pausa; painel logo abaixo da fileira de botões */
   #utils #cfgBtn{display:none;}
   body.paused #utils #cfgBtn{display:flex;}

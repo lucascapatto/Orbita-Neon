@@ -1923,11 +1923,11 @@ function update(dt) {
     modoBtn.blur(); modoAplica();
   });
   setTimeout(modoAplica, 0);                       // depois que o renderizador estiver pronto
-  // ---- atmosfera (só visual): densidade cai exponencialmente do horizonte para as cascas de fora
-  const ATM_H = 5.0;                                // altura de escala da parte densa (unidades de jogo)
-  const ATM_TOPO = SHELL_R * view.ns * LEVEL_SHELLS[LEVEL_SHELLS.length - 1];   // vai até a última casca
+  // ---- atmosfera (só visual): mais concentrada no buraco negro e dissipando suavemente até a casca-limite externa
+  const ATM_H = 16.0;                                // altura de escala ampliada para envolver suavemente as 30 cascas
+  const ATM_TOPO = SHELL_R * view.ns * LIMIT_OUT;    // exatamente até a última casca-limite externa (13 × 7,5 = 97,5 u)
   const atmMat = new T.ShaderMaterial({
-    uniforms: { uRh: { value: 3.4 }, uRo: { value: 30 }, uH: { value: ATM_H }, uK: { value: 0.055 } },
+    uniforms: { uRh: { value: 3.4 }, uRo: { value: ATM_TOPO }, uH: { value: ATM_H }, uK: { value: 0.014 } },
     vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: [
       'uniform float uRh, uRo, uH, uK; varying vec3 vW;',
@@ -1945,20 +1945,20 @@ function update(dt) {
       '    float u = u0 + du * (float(i) + 0.5), cu = cos(u);',
       '    vec3 p = cameraPosition + d * (tc + h * tan(u));',
       '    float alt = max(0.0, length(p) - uRh);',
-      '    float resto = clamp(1.0 - alt / (uRo - uRh), 0.0, 1.0);',   // véu ralo que some na última casca
-      '    float dens = exp(-alt / uH) + 0.05 * resto * resto;',
+      '    float resto = clamp(1.0 - alt / max(0.001, uRo - uRh), 0.0, 1.0);',   // zera suavemente na casca-limite externa
+      '    float dens = exp(-alt / uH) * resto + 0.28 * pow(resto, 1.35);',
       '    soma += dens * h * du / (cu * cu);',
       '  }',
       '  float a = 1.0 - exp(-uK * soma);',
-      '  vec3 cor = mix(vec3(0.10, 0.35, 0.75), vec3(0.35, 0.85, 1.0), a);',
-      '  gl_FragColor = vec4(cor, a * 0.55);',
+      '  vec3 cor = mix(vec3(0.08, 0.32, 0.70), vec3(0.28, 0.76, 0.98), a);',
+      '  gl_FragColor = vec4(cor, a * 0.45);',
       '}'].join('\n'),
-    side: T.BackSide, transparent: true, depthWrite: false, depthTest: false, blending: T.AdditiveBlending,
+    side: T.BackSide, transparent: true, depthWrite: false, depthTest: true, blending: T.AdditiveBlending,
   });
   const atm = new T.Mesh(new T.SphereGeometry(1, 48, 32), atmMat);
-  atm.frustumCulled = false; atm.renderOrder = 10;
+  atm.frustumCulled = false; atm.renderOrder = -5;
   ctx.scene.add(atm);
-  const ATM_NIVEIS = [['DESLIGADA', 0], ['LEVE', 0.035], ['FORTE', 0.09]];
+  const ATM_NIVEIS = [['DESLIGADA', 0], ['LEVE', 0.014], ['FORTE', 0.030]];
   let atmN = 1;
   try { const v = localStorage.getItem('orbita_atmosfera'); if (v !== null && ATM_NIVEIS[+v]) atmN = +v; } catch (e) {}
   const atmBtn = document.createElement('button');
@@ -1966,12 +1966,14 @@ function update(dt) {
   box.appendChild(atmBtn);
   const atmAplica = () => {
     const rh = R_FIXO * view.ns;
+    const ro = SHELL_R * view.ns * LIMIT_OUT;
     atmMat.uniforms.uRh.value = rh;
-    atmMat.uniforms.uRo.value = ATM_TOPO;
-    atm.scale.setScalar(ATM_TOPO * 1.02);
+    atmMat.uniforms.uRo.value = ro;
+    atm.scale.setScalar(ro * 1.02);
     atmMat.uniforms.uK.value = ATM_NIVEIS[atmN][1];
     atm.visible = atmN > 0;
     atmBtn.textContent = 'ATMOSFERA: ' + ATM_NIVEIS[atmN][0];
+    ctx.atmInfo = { rh, ro, scaleH: ATM_H, limitOut: ro, level: ATM_NIVEIS[atmN][0] };
   };
   atmBtn.addEventListener('click', () => {
     atmN = (atmN + 1) % ATM_NIVEIS.length;
@@ -2101,6 +2103,8 @@ window.__HORIZONTE__ = {
       hasIBL: !!(ctx.scene && ctx.scene.environment),
       astInstancedBatches: ctx.astInstMeshes ? ctx.astInstMeshes.length : 0,
       motionBlurUniform: ctx.getVfxDebug ? Number(ctx.getVfxDebug().motionBlur.toFixed(5)) : 0,
+      starCount: ctx.starCounts ? ctx.starCounts.total : 0,
+      atmRadius: ctx.atmInfo ? ctx.atmInfo.ro : 0,
     };
   },
   killAll() { for (let i = ctx.asteroids.length - 1; i >= 0; i--) { state.kills++; addScore(25); ctx.removeAsteroid(i, true); } },

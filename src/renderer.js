@@ -402,9 +402,9 @@ let skyStarMat, skyMidMat, skyFlareMat;
     return [dx / l, dy / l, dz / l];
   };
 
-  // --- poeira de estrelas: milhares de pontos miúdos ---
+  // --- poeira de estrelas: densidade reduzida para destacar nave, tiros e asteroides ---
   {
-    const N = 6000, BAND = 0.58;
+    const N = 1650, BAND = 0.58;
     const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
     const sz = new Float32Array(N), ph = new Float32Array(N);
     const c = new T.Color();
@@ -418,9 +418,9 @@ let skyStarMat, skyMidMat, skyFlareMat;
       else if (t < 0.80) c.setHSL(ctx.rnd(0.56, 0.63), ctx.rnd(0.55, 0.85), ctx.rnd(0.78, 0.96));
       else if (t < 0.96) c.setHSL(ctx.rnd(0.07, 0.13), ctx.rnd(0.45, 0.80), ctx.rnd(0.76, 0.94));
       else c.setHSL(ctx.rnd(0.44, 0.52), ctx.rnd(0.55, 0.80), ctx.rnd(0.84, 0.98));
-      const br = 0.62 + Math.pow(Math.random(), 1.5) * 1.15;
+      const br = 0.32 + Math.pow(Math.random(), 1.8) * 0.58;
       col[i * 3] = c.r * br; col[i * 3 + 1] = c.g * br; col[i * 3 + 2] = c.b * br;
-      sz[i] = 1.8 + Math.pow(Math.random(), 2.8) * 3.0;
+      sz[i] = 1.2 + Math.pow(Math.random(), 3.0) * 1.8;
       ph[i] = Math.random();
     }
     const g = new T.BufferGeometry();
@@ -444,7 +444,7 @@ let skyStarMat, skyMidMat, skyFlareMat;
           float tw = 0.74 + 0.26 * sin(uTime * 1.5 + aPhase * 6.2831);
           vC = aColor;
           vA = tw;
-          gl_PointSize = max(1.5, aSize * uPR);
+          gl_PointSize = max(1.1, aSize * uPR);
         }`,
       fragmentShader: `
         varying vec3 vC;
@@ -452,7 +452,8 @@ let skyStarMat, skyMidMat, skyFlareMat;
         void main() {
           vec2 p = (gl_PointCoord - 0.5) * 2.0;
           float d = length(p);
-          float a = clamp(1.0 - d * d * 0.30, 0.0, 1.0);
+          float a = clamp(1.0 - d * d, 0.0, 1.0);
+          a = a * a * 0.62;
           gl_FragColor = vec4(vC * vA, a * vA);
         }`,
       transparent: true, depthWrite: false, blending: T.AdditiveBlending
@@ -463,9 +464,9 @@ let skyStarMat, skyMidMat, skyFlareMat;
     scene.add(p);
   }
 
-  // --- estrelas médias: pontos com halo suave ---
+  // --- estrelas médias: pontos com halo suave (densidade reduzida) ---
   {
-    const M = 480;
+    const M = 140;
     const pos = new Float32Array(M * 3), col = new Float32Array(M * 3);
     const sz = new Float32Array(M), ph = new Float32Array(M);
     const c = new T.Color();
@@ -477,9 +478,9 @@ let skyStarMat, skyMidMat, skyFlareMat;
       if (t < 0.50) c.setHSL(ctx.rnd(0.55, 0.62), ctx.rnd(0.05, 0.30), ctx.rnd(0.88, 1.0));
       else if (t < 0.78) c.setHSL(ctx.rnd(0.56, 0.63), ctx.rnd(0.50, 0.85), ctx.rnd(0.80, 0.96));
       else c.setHSL(ctx.rnd(0.07, 0.13), ctx.rnd(0.45, 0.78), ctx.rnd(0.80, 0.95));
-      const br = 0.85 + Math.pow(Math.random(), 1.5) * 0.65;
+      const br = 0.45 + Math.pow(Math.random(), 1.7) * 0.45;
       col[i * 3] = c.r * br; col[i * 3 + 1] = c.g * br; col[i * 3 + 2] = c.b * br;
-      sz[i] = 3.2 + Math.pow(Math.random(), 1.6) * 5.0;
+      sz[i] = 2.2 + Math.pow(Math.random(), 1.8) * 3.2;
       ph[i] = Math.random();
     }
     const g = new T.BufferGeometry();
@@ -522,9 +523,9 @@ let skyStarMat, skyMidMat, skyFlareMat;
     scene.add(p);
   }
 
-  // --- estrelas brilhantes com brilho em cruz (as que saltam aos olhos) ---
+  // --- estrelas brilhantes com brilho em cruz (poucas, para pontuação discreta) ---
   {
-    const M = 84;
+    const M = 24;
     const pos = new Float32Array(M * 3), col = new Float32Array(M * 3);
     const sz = new Float32Array(M), ph = new Float32Array(M);
     const c = new T.Color();
@@ -537,7 +538,7 @@ let skyStarMat, skyMidMat, skyFlareMat;
       else if (t < 0.78) c.setHSL(ctx.rnd(0.58, 0.64), ctx.rnd(0.65, 0.90), ctx.rnd(0.82, 0.96));
       else c.setHSL(ctx.rnd(0.07, 0.12), ctx.rnd(0.45, 0.70), ctx.rnd(0.86, 0.98));
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-      sz[i] = 13 + Math.pow(Math.random(), 2.0) * 46;
+      sz[i] = 10 + Math.pow(Math.random(), 2.2) * 32;
       ph[i] = Math.random();
     }
     const g = new T.BufferGeometry();
@@ -575,7 +576,7 @@ let skyStarMat, skyMidMat, skyFlareMat;
           float sy = exp(-qy * 85.0) * exp(-qx * 4.2);
           float a = core + halo + (sx + sy) * 0.55;
           a *= 1.0 - smoothstep(0.78, 1.0, d);
-          a *= vA;
+          a *= vA * 0.72;
           gl_FragColor = vec4(vC * vA, a);
         }`,
       transparent: true, depthWrite: false, blending: T.AdditiveBlending
@@ -675,12 +676,12 @@ let skyStarMat, skyMidMat, skyFlareMat;
 })();
 
 
-// Paralaxe profunda em 4 camadas (otimizada para menor custo de vértice sem perder profundidade)
+// Paralaxe profunda em 4 camadas (densidade reduzida em ~72% e pontos circulares suaves para não competir com os asteroides)
 const parallaxStars = [
-  [0.86, 750, 520, 1.25, 0x6f8fd6, 0.56, 0.0],
-  [0.68, 600, 410, 1.55, 0xa8c2f0, 0.68, 0.0],
-  [0.44, 420, 290, 1.90, 0x8ef2ff, 0.74, 0.14],
-  [0.22, 220, 185, 2.15, 0xd8f8ff, 0.45, 0.22],
+  [0.86, 210, 520, 2.2, 0x6f8fd6, 0.28, 0.0],
+  [0.68, 170, 410, 2.5, 0xa8c2f0, 0.34, 0.0],
+  [0.44, 120, 290, 2.9, 0x8ef2ff, 0.38, 0.10],
+  [0.22,  60, 185, 3.3, 0xd8f8ff, 0.28, 0.14],
 ].map(([f, n, R, size, color, baseOpacity, nitroBoost]) => {
   const p = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
@@ -688,11 +689,12 @@ const parallaxStars = [
     p.set([Math.cos(a) * q * r, u * r, Math.sin(a) * q * r], i * 3);
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3));
-  const mat = new T.PointsMaterial({ color, size, sizeAttenuation: false, transparent: true, opacity: baseOpacity, depthWrite: false });
+  const mat = new T.PointsMaterial({ color, map: glowTex, size, sizeAttenuation: false, transparent: true, opacity: baseOpacity, blending: T.AdditiveBlending, depthWrite: false });
   const pts = new T.Points(g, mat);
   pts.frustumCulled = false; scene.add(pts);
   return { pts, mat, f, baseOpacity, nitroBoost };
 });
+const starCounts = { skyDust: 1650, skyMid: 140, skyFlare: 24, parallax: [210, 170, 120, 60], total: 2374 };
 
 // Instâncias fixas reutilizadas entre frames para eliminar alocações no loop
 const _renderSize = new T.Vector2();
@@ -874,6 +876,7 @@ function getVfxDebug() {
     scene,
     sceneStats,
     shipLight,
+    starCounts,
     topN,
     topUp,
   });

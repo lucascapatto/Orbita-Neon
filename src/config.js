@@ -191,6 +191,13 @@ export const VFX_CFG = {
     rollAmp: 0.038,
     dirKick: 0.42,
   },
+  motionBlur: {
+    strength: 0.028,
+    edgeStart: 0.20,
+    edgeEnd: 0.72,
+    speedThreshold: 0.58,
+    qScaleMin: 0.75,
+  },
 };
 
 // Parâmetros do mixer Web Audio mobile-safe (Fase 3)

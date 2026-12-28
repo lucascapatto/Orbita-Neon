@@ -234,7 +234,7 @@ const bossShip = new T.Group();
 let bossEngineGlows = [];
 let bossHullMat = null;
 
-// casco facetado: anéis (meia seção, do topo à quilha) ligados ao longo de z
+// casco facetado: anéis (meia seção, do topo à quilha) ligados ao longo de z (com UVs para PBR procedural)
 function shipLoftGeo(stations) {
   const rings = stations.map((st) => {
     const h = st.ring, r = [];
@@ -243,21 +243,27 @@ function shipLoftGeo(stations) {
     return r;
   });
   const v = [];
+  const uv = [];
+  const pushPt = (p) => {
+    v.push(p[0], p[1], p[2]);
+    uv.push(p[0] * 0.55 + p[1] * 0.35, p[2] * 0.45);
+  };
   for (let i = 0; i < rings.length - 1; i++) {
     const A = rings[i], B = rings[i + 1], n = A.length;
     for (let j = 0; j < n; j++) {
       const k = (j + 1) % n;
-      v.push(A[j][0], A[j][1], A[j][2], A[k][0], A[k][1], A[k][2], B[k][0], B[k][1], B[k][2]);
-      v.push(A[j][0], A[j][1], A[j][2], B[k][0], B[k][1], B[k][2], B[j][0], B[j][1], B[j][2]);
+      pushPt(A[j]); pushPt(A[k]); pushPt(B[k]);
+      pushPt(A[j]); pushPt(B[k]); pushPt(B[j]);
     }
   }
   const last = rings[rings.length - 1];
   for (let j = 0; j < last.length; j++) {
     const k = (j + 1) % last.length;
-    v.push(last[j][0], last[j][1], last[j][2], last[k][0], last[k][1], last[k][2], 0, 0, last[j][2]);
+    pushPt(last[j]); pushPt(last[k]); pushPt([0, 0, last[j][2]]);
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.BufferAttribute(new Float32Array(v), 3));
+  g.setAttribute('uv', new T.BufferAttribute(new Float32Array(uv), 2));
   g.computeVertexNormals();
   return g;
 }
@@ -271,15 +277,270 @@ function shipPlateGeo(pts, depth, bevel) {
   g.computeVertexNormals();
   return g;
 }
+
+// Texturas PBR procedurais compartilhadas entre a nave do jogador e o chefe (metal escovado gasto + painéis + rebites)
+function makeShipPbrMaps() {
+  const S = 256;
+  const cRough = document.createElement('canvas');
+  const cMetal = document.createElement('canvas');
+  const cBump = document.createElement('canvas');
+  cRough.width = cMetal.width = cBump.width = S;
+  cRough.height = cMetal.height = cBump.height = S;
+  const rCtx = cRough.getContext('2d');
+  const mCtx = cMetal.getContext('2d');
+  const bCtx = cBump.getContext('2d');
+  const rImg = rCtx.createImageData(S, S);
+  const mImg = mCtx.createImageData(S, S);
+  const bImg = bCtx.createImageData(S, S);
+  const rD = rImg.data, mD = mImg.data, bD = bImg.data;
+
+  // Pseudo-ruído determinístico rápido para manter visual consistente e sem custo por frame
+  const hash = (ix, iy) => {
+    const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
+    return n - Math.floor(n);
+  };
+
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const idx = (y * S + x) * 4;
+      // Linhas de metal escovado no eixo longitudinal + variação suave de oxidação/fuligem
+      const brush = (hash(x >> 2, y) - 0.5) * 18 + Math.sin(y * 0.42 + x * 0.03) * 6;
+      const mottle = Math.sin(x * 0.065) * Math.cos(y * 0.055) * 14 + Math.sin((x + y) * 0.09) * 8;
+      // Grade de painéis aeronáuticos (linhas principais a cada 64 px e secundárias a cada 32 px)
+      const gx = x & 63, gy = y & 63;
+      const isMajorSeam = gx === 0 || gy === 0 || gx === 63 || gy === 63;
+      const isBevel = !isMajorSeam && (gx === 1 || gy === 1);
+      const isSubSeam = ((x & 31) === 0 && (y & 63) < 40) || ((y & 31) === 0 && (x & 63) < 48);
+      // Desgaste metálico nas bordas dos painéis
+      const edgeWear = (gx < 4 || gx > 59 || gy < 4 || gy > 59) && !isMajorSeam ? 1 : 0;
+      const scratch = hash(x, (y >> 1) + 77) > 0.992 ? 1 : 0;
+      // Rebites sutis junto às junções principais
+      const rivet = (!isMajorSeam && ((gx === 5 || gx === 58) && (gy % 16 === 8) || (gy === 5 || gy === 58) && (gx % 16 === 8))) ? 1 : 0;
+
+      let rough = 128 + brush * 0.8 + mottle;
+      let metal = 228 + brush * 0.25 - Math.max(0, mottle) * 0.9;
+      let bump = 128 + brush * 0.55;
+
+      if (isMajorSeam) {
+        rough = 188;
+        metal = 120;
+        bump = 70;
+      } else if (isSubSeam) {
+        rough = 168;
+        metal = 148;
+        bump = 92;
+      } else if (isBevel) {
+        rough = 72;
+        metal = 242;
+        bump = 170;
+      } else if (edgeWear) {
+        const wearAmt = 0.5 + 0.5 * hash(x >> 1, y >> 1);
+        rough -= 42 * wearAmt;
+        metal += 10 * wearAmt;
+        bump += 8 * wearAmt;
+      }
+      if (scratch) {
+        rough = 54;
+        metal = 245;
+        bump = 158;
+      }
+      if (rivet) {
+        rough = 92;
+        bump = 188;
+      }
+
+      const rv = ctx.clamp(Math.round(rough), 38, 220);
+      const mv = ctx.clamp(Math.round(metal), 96, 250);
+      const bv = ctx.clamp(Math.round(bump), 40, 215);
+      rD[idx] = rD[idx + 1] = rD[idx + 2] = rv; rD[idx + 3] = 255;
+      mD[idx] = mD[idx + 1] = mD[idx + 2] = mv; mD[idx + 3] = 255;
+      bD[idx] = bD[idx + 1] = bD[idx + 2] = bv; bD[idx + 3] = 255;
+    }
+  }
+
+  rCtx.putImageData(rImg, 0, 0);
+  mCtx.putImageData(mImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+
+  const mkTex = (cv) => {
+    const tex = new T.CanvasTexture(cv);
+    tex.wrapS = T.RepeatWrapping;
+    tex.wrapT = T.RepeatWrapping;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  return { roughMap: mkTex(cRough), metalMap: mkTex(cMetal), bumpMap: mkTex(cBump) };
+}
+const shipPbrMaps = makeShipPbrMaps();
+
+// Geometrias compartilhadas do jato de plasma animado e pequenos greebles repetidos
+const plasmaOuterGeo = new T.CylinderGeometry(0.165, 0.015, 1.15, 14, 10, true);
+plasmaOuterGeo.translate(0, -0.575, 0);
+plasmaOuterGeo.rotateX(Math.PI / 2);
+const plasmaCoreGeo = new T.CylinderGeometry(0.088, 0.008, 0.78, 10, 6, true);
+plasmaCoreGeo.translate(0, -0.39, 0);
+plasmaCoreGeo.rotateX(Math.PI / 2);
+const petalGeoShared = new T.BoxGeometry(0.088, 0.024, 0.24);
+const actuatorGeoShared = new T.BoxGeometry(0.022, 0.028, 0.14);
+
+const PLASMA_VERT = `
+  uniform float uTime;
+  uniform float uThrust;
+  uniform float uNitro;
+  varying float vAlong;
+  varying vec2 vUv;
+  varying vec3 vN;
+  varying vec3 vV;
+  void main() {
+    vUv = uv;
+    vAlong = clamp(1.0 - uv.y, 0.0, 1.0);
+    vec3 p = position;
+    float ang = atan(p.y, p.x);
+    float turb = sin(uTime * 34.0 + vAlong * 12.0 + ang * 3.0) * 0.055 * vAlong * (0.4 + uThrust * 0.6 + uNitro * 0.4);
+    p.xy *= 1.0 + turb;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    vN = normalize(normalMatrix * normal);
+    vV = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
+  }`;
+
+const PLASMA_FRAG = `
+  uniform float uTime;
+  uniform float uThrust;
+  uniform float uNitro;
+  uniform float uIsCore;
+  uniform vec3 uCoreCol;
+  uniform vec3 uMidCol;
+  uniform vec3 uEdgeCol;
+  varying float vAlong;
+  varying vec2 vUv;
+  varying vec3 vN;
+  varying vec3 vV;
+  void main() {
+    float spd = 14.0 + uThrust * 12.0 + uNitro * 10.0;
+    float fil = 0.5 + 0.5 * sin(vAlong * 16.0 - uTime * spd + sin(vUv.x * 18.8495 + uTime * 5.0) * 1.4);
+    float mach = pow(0.5 + 0.5 * sin(vAlong * 22.0 - uTime * (18.0 + uNitro * 8.0)), 4.0) * (0.35 + uNitro * 0.65);
+    float env = smoothstep(0.0, 0.07, vAlong) * pow(max(0.0, 1.0 - vAlong), 1.25);
+    float fres = pow(abs(dot(normalize(vN), normalize(vV))), 0.72);
+    float vis = smoothstep(0.02, 0.16, uThrust);
+    vec3 col = mix(uEdgeCol, uMidCol, clamp(fil * 0.72 + mach * 0.38 + uNitro * 0.18, 0.0, 1.0));
+    col = mix(col, uCoreCol, clamp(uIsCore * 0.72 + (1.0 - vAlong) * 0.52 + mach * 0.42, 0.0, 1.0));
+    float intensity = env * fres * vis * (uIsCore > 0.5 ? (0.95 + uNitro * 0.32) : (0.62 + fil * 0.36 + mach * 0.44 + uNitro * 0.24));
+    gl_FragColor = vec4(col * intensity, clamp(intensity, 0.0, 0.92));
+  }`;
+
+function makePlasmaExhaust(isBoss) {
+  const group = new T.Group();
+  group.position.set(0, 0.11, -2.02);
+  const mkMat = (isCore) => new T.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uThrust: { value: 0 },
+      uNitro: { value: 0 },
+      uIsCore: { value: isCore ? 1 : 0 },
+      uCoreCol: { value: new T.Color(isBoss ? 0xffeed2 : 0xcfffff) },
+      uMidCol: { value: new T.Color(isBoss ? 0xff422e : 0x1fdcff) },
+      uEdgeCol: { value: new T.Color(isBoss ? 0x8f0a16 : 0x0b3dff) },
+    },
+    vertexShader: PLASMA_VERT,
+    fragmentShader: PLASMA_FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    side: T.DoubleSide,
+  });
+  const outerMat = mkMat(false);
+  const coreMat = mkMat(true);
+  const outer = new T.Mesh(plasmaOuterGeo, outerMat);
+  const core = new T.Mesh(plasmaCoreGeo, coreMat);
+  outer.renderOrder = 5;
+  core.renderOrder = 6;
+  group.add(outer);
+  group.add(core);
+  group.visible = false;
+  return { group, outerMat, coreMat, smoothThrust: 0, smoothNitro: 0 };
+}
+
+function updatePlasmaExhaust(grp, time, thrust, nitroOn, dt) {
+  const ex = grp && grp.userData.exhaust;
+  if (!ex) return;
+  const k = 1 - Math.exp(-12 * Math.max(0.001, dt || 0.016));
+  ex.smoothThrust += (ctx.clamp(thrust, 0, 1.6) - ex.smoothThrust) * k;
+  ex.smoothNitro += ((nitroOn ? 1 : 0) - ex.smoothNitro) * k;
+  const vis = ex.smoothThrust > 0.015;
+  ex.group.visible = vis;
+  if (!vis) return;
+  const flutter = Math.sin(time * 48.0) * 0.03;
+  const radS = 0.84 + ex.smoothThrust * 0.20 + ex.smoothNitro * 0.14 + flutter * 0.35;
+  const lenS = 0.42 + ex.smoothThrust * 1.15 + ex.smoothNitro * 0.85 + flutter * 1.8;
+  ex.group.scale.set(radS, radS, lenS);
+  const ou = ex.outerMat.uniforms, cu = ex.coreMat.uniforms;
+  ou.uTime.value = cu.uTime.value = time;
+  ou.uThrust.value = cu.uThrust.value = ex.smoothThrust;
+  ou.uNitro.value = cu.uNitro.value = ex.smoothNitro;
+}
+
 function buildShip(grp, glows, isBoss) {
-  const std = (color, extra) => new T.MeshStandardMaterial(Object.assign({ color, metalness: 0.5, roughness: 0.46, flatShading: true, side: T.DoubleSide }, extra));
-  const hullMat = std(isBoss ? 0x8f1a20 : 0x505a65, { emissive: isBoss ? 0x2a0508 : 0x0d141c, emissiveIntensity: 0.6 });
-  const wingMat = std(isBoss ? 0x74141a : 0x434d58, { emissive: isBoss ? 0x240507 : 0x0a1118, emissiveIntensity: 0.6 });
-  const plateMat = std(isBoss ? 0x5c1015 : 0x353e48);
-  const darkMat = std(isBoss ? 0x23050a : 0x141a21, { roughness: 0.6 });
+  // Materiais PBR procedurais com aparência de metal aeroespacial gasto (reutilizando texturas compartilhadas)
+  const pbr = (color, extra) => new T.MeshStandardMaterial(Object.assign({
+    color,
+    metalness: 0.84,
+    roughness: 0.44,
+    roughnessMap: shipPbrMaps.roughMap,
+    metalnessMap: shipPbrMaps.metalMap,
+    bumpMap: shipPbrMaps.bumpMap,
+    bumpScale: 0.015,
+    envMapIntensity: 1.25,
+    flatShading: true,
+    side: T.DoubleSide,
+  }, extra));
+  const hullMat = pbr(isBoss ? 0xa62028 : 0x6b7888, {
+    metalness: 0.86, roughness: 0.44, bumpScale: 0.016, envMapIntensity: 1.25,
+    emissive: isBoss ? 0x2a0508 : 0x0b1622, emissiveIntensity: 0.45,
+  });
+  const wingMat = pbr(isBoss ? 0x841820 : 0x566372, {
+    metalness: 0.80, roughness: 0.50, bumpScale: 0.014, envMapIntensity: 1.15,
+    emissive: isBoss ? 0x200406 : 0x08111a, emissiveIntensity: 0.42,
+  });
+  const plateMat = pbr(isBoss ? 0x68141a : 0x44505e, {
+    metalness: 0.90, roughness: 0.36, bumpScale: 0.015, envMapIntensity: 1.35,
+  });
+  const accentMat = new T.MeshStandardMaterial({
+    color: isBoss ? 0xb83840 : 0x7e8ea0,
+    metalness: 0.92,
+    roughness: 0.30,
+    roughnessMap: shipPbrMaps.roughMap,
+    bumpMap: shipPbrMaps.bumpMap,
+    bumpScale: 0.010,
+    envMapIntensity: 1.45,
+    flatShading: true,
+    side: T.DoubleSide,
+  });
+  const darkMat = new T.MeshStandardMaterial({
+    color: isBoss ? 0x2a080d : 0x1b232c,
+    metalness: 0.55,
+    roughness: 0.68,
+    bumpMap: shipPbrMaps.bumpMap,
+    bumpScale: 0.010,
+    envMapIntensity: 0.85,
+    flatShading: true,
+    side: T.DoubleSide,
+  });
   const glowMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff4a40 : 0x6fe6ff, side: T.DoubleSide });
   const nozzleMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff8f8f : 0xb6f8ff, side: T.DoubleSide });
-  const glassMat = std(isBoss ? 0x200406 : 0x0a1c28, { metalness: 0.8, roughness: 0.08, transparent: true, opacity: 0.62, emissive: isBoss ? 0x661010 : 0x0b4a60, emissiveIntensity: 0.35 });
+  const glassMat = new T.MeshStandardMaterial({
+    color: isBoss ? 0x240508 : 0x091c2a,
+    metalness: 0.92,
+    roughness: 0.06,
+    envMapIntensity: 1.85,
+    transparent: true,
+    opacity: 0.64,
+    emissive: isBoss ? 0x661010 : 0x0b4a60,
+    emissiveIntensity: 0.35,
+    flatShading: true,
+    side: T.DoubleSide,
+  });
   const lineMat = new T.LineBasicMaterial({ color: isBoss ? 0x2b0407 : 0x0c1116 });
   const frameMat = new T.LineBasicMaterial({ color: isBoss ? 0xb05058 : 0x8b9aa8 });
   const glowCol = isBoss ? 0xff3b3b : 0x6fdcff;
@@ -308,11 +569,15 @@ function buildShip(grp, glows, isBoss) {
     g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
     add(g, glowMat, parent);
   };
-  // placa facetada: contorno no plano x-z com altura própria em cada ponto
+  // placa facetada: contorno no plano x-z com altura própria em cada ponto (com UVs para PBR)
   const slab = (pts, top, bot, mat, parent) => {
-    const n = pts.length, v = [];
+    const n = pts.length, v = [], uv = [];
     const tri = T.ShapeUtils.triangulateShape(pts.map((p) => new T.Vector2(p[0], p[1])), []);
-    const put = (i, f) => v.push(pts[i][0], f(pts[i][0], pts[i][1]), pts[i][1]);
+    const put = (i, f) => {
+      const px = pts[i][0], pz = pts[i][1], py = f(px, pz);
+      v.push(px, py, pz);
+      uv.push(px * 0.55 + py * 0.4, pz * 0.55);
+    };
     tri.forEach((t) => { t.forEach((i) => put(i, top)); t.forEach((i) => put(i, bot)); });
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
@@ -320,6 +585,7 @@ function buildShip(grp, glows, isBoss) {
     }
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(v, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     g.computeVertexNormals();
     const m = add(g, mat, parent);
     edges(m);
@@ -363,6 +629,33 @@ function buildShip(grp, glows, isBoss) {
     lines([wp(1.30, -1.42), wp(1.15, -0.95), wp(1.20, -0.34)], side);
     lines([wp(1.65, -0.50), wp(1.62, -1.12)], side);
     for (let i = 0; i < 4; i++) box(0.018, 0.012, 0.11, darkMat, side, 1.72 + i * 0.05, wTop(1.8) + 0.008, -0.86 - i * 0.035);
+    // Greebles: placa chanfrada sobreposta no ombro da fuselagem + friso metálico de reforço
+    slab([[0.30, 0.25], [0.56, 0.08], [0.60, -0.68], [0.36, -0.92]], (x, z) => at(z)[1] * 0.72 + 0.045, (x, z) => at(z)[1] * 0.60, plateMat, side);
+    box(0.045, 0.022, 0.72, accentMat, side, 0.44, 0.22, -0.32).rotation.y = -0.05;
+    // Greebles: entrada de ar lateral (intake) com cavidade escura, aleta divisora e filete interno
+    const intake = box(0.20, 0.15, 0.46, plateMat, side, 0.58, 0.04, 0.30);
+    intake.rotation.set(0.03, -0.10, 0.08);
+    edges(intake);
+    box(0.145, 0.105, 0.06, darkMat, side, 0.595, 0.038, 0.52).rotation.y = -0.10;
+    box(0.022, 0.115, 0.24, accentMat, side, 0.59, 0.038, 0.43).rotation.y = -0.10;
+    box(0.125, 0.016, 0.03, glowMat, side, 0.592, 0.072, 0.535).rotation.y = -0.10;
+    // Greebles: estabilizador traseiro inclinado (twin canted tail fin) + filete no bordo de fuga
+    const fin = new T.Group();
+    fin.position.set(0.72, 0.10, -1.24);
+    fin.rotation.z = -0.34;
+    side.add(fin);
+    slab([[-0.03, 0.30], [0.03, 0.30], [0.03, -0.36], [-0.03, -0.36]], () => 0.42, () => 0.0, plateMat, fin);
+    box(0.085, 0.045, 0.56, accentMat, fin, 0, 0.025, -0.03);
+    box(0.022, 0.36, 0.036, glowMat, fin, 0, 0.20, -0.35);
+    // Greebles: winglet sutil na ponta da asa
+    const winglet = box(0.035, 0.16, 0.36, accentMat, side, 2.13, 0.085, -1.17);
+    winglet.rotation.z = -0.45;
+    edges(winglet);
+    // Detalhe exclusivo do chefe: canards dianteiros agressivos
+    if (isBoss) {
+      slab([[0.22, 1.56], [0.60, 1.24], [0.54, 1.06], [0.24, 1.18]], () => 0.055, () => 0.005, accentMat, side);
+      strip([[0.28, 0.06, 1.48], [0.56, 0.06, 1.22]], 0.022, side);
+    }
     // faixa ciano: sai da fuselagem, atravessa a asa e dobra para a ponta
     strip([wp(0.74, 0.34), wp(1.14, -0.52), wp(1.92, -1.08), wp(2.13, -0.99)], 0.052, side);
     box(0.035, 0.03, 0.09, glowMat, side, 2.14, 0.0, -1.30);
@@ -372,8 +665,8 @@ function buildShip(grp, glows, isBoss) {
     tube(0.115, 0.115, 0.70, -0.72, plateMat);                      // casulo
     tube(0.06, 0.115, 0.18, -1.16, darkMat);                        // traseira afilada
     tube(0.062, 0.062, 0.64, -0.05, darkMat);                       // cano
-    tube(0.086, 0.086, 0.07, -0.30, plateMat);
-    tube(0.082, 0.082, 0.12, 0.30, plateMat);                       // freio de boca
+    tube(0.086, 0.086, 0.07, -0.30, accentMat);
+    tube(0.082, 0.082, 0.12, 0.30, accentMat);                      // freio de boca
     tube(0.045, 0.045, 0.04, 0.37, glowMat);
     box(0.03, 0.03, 0.46, glowMat, side, 1.548, -0.16, -0.72);      // filete de energia
     // faixas do bico e da quina dianteira
@@ -398,14 +691,21 @@ function buildShip(grp, glows, isBoss) {
     return { z, ring: [[0, b + h], [w * 0.62, b + h * 0.78], [w, b - 0.02], [0, b - 0.03]] };
   })), glassMat);
   edges(canopy, frameMat);
-  // ---- dorso: espinha, caixa de sensores e grelhas
+  // ---- dorso: espinha, caixa de sensores, escotilha, reforços laterais e grelhas
   slab([[-0.17, -0.02], [0.17, -0.02], [0.23, -0.55], [0.14, -1.05], [-0.14, -1.05], [-0.23, -0.55]], (x, z) => at(z)[1] + 0.045, (x, z) => at(z)[1] - 0.06, plateMat);
   box(0.16, 0.07, 0.24, darkMat, null, 0, 0.345, -0.88);
-  box(0.08, 0.03, 0.10, hullMat, null, 0, 0.385, -0.86);
+  box(0.08, 0.03, 0.10, accentMat, null, 0, 0.385, -0.86);
+  box(0.13, 0.016, 0.18, accentMat, null, 0, at(-0.50)[1] + 0.056, -0.50);
+  [-1, 1].forEach((sx) => box(0.028, 0.034, 0.54, accentMat, null, sx * 0.16, 0.325, -0.56));
   for (let i = 0; i < 5; i++) box(0.20, 0.014, 0.022, darkMat, null, 0, 0.335, -1.06 - i * 0.045);
   box(0.12, 0.012, 0.14, darkMat, null, 0, at(-0.32)[1] + 0.05, -0.32);
+  // Crista/antena dorsal exclusiva do chefe para leitura imediata de silhueta
+  if (isBoss) {
+    box(0.032, 0.20, 0.42, accentMat, null, 0, 0.45, -0.68).rotation.x = 0.28;
+    box(0.020, 0.032, 0.34, glowMat, null, 0, 0.52, -0.78).rotation.x = 0.28;
+  }
 
-  // ---- propulsor redondo central (o único aceso)
+  // ---- propulsor redondo central vetorial detalhado (12 pétalas + 12 atuadores + anéis)
   const cyl = (r1, r2, len, z, mat) => { const m = add(new T.CylinderGeometry(r1, r2, len, 18, 1, true), mat, null, 0, 0.11, z); m.rotation.x = Math.PI / 2; return m; };
   edges(cyl(0.22, 0.25, 0.34, -1.48, hullMat));
   edges(cyl(0.27, 0.27, 0.16, -1.73, plateMat));
@@ -413,8 +713,24 @@ function buildShip(grp, glows, isBoss) {
   [-1.63, -1.82].forEach((z) => add(new T.TorusGeometry(0.262, 0.018, 8, 28), glowMat, null, 0, 0.11, z));
   for (let i = 0; i < 12; i++) {
     const a = i * Math.PI / 6;
-    box(0.05, 0.03, 0.16, hullMat, null, Math.cos(a) * 0.275, 0.11 + Math.sin(a) * 0.275, -1.73).rotation.z = a + Math.PI / 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    // Pétala vetorial convergente (geometria compartilhada)
+    const pHolder = new T.Group();
+    pHolder.position.set(ca * 0.26, 0.11 + sa * 0.26, -1.95);
+    pHolder.rotation.z = a + Math.PI / 2;
+    const petal = new T.Mesh(petalGeoShared, i % 2 === 0 ? plateMat : accentMat);
+    petal.rotation.x = 0.20;
+    pHolder.add(petal);
+    grp.add(pHolder);
+    // Atuador hidráulico entre anel e pétala (geometria compartilhada)
+    const aHolder = new T.Group();
+    aHolder.position.set(ca * 0.286, 0.11 + sa * 0.286, -1.80);
+    aHolder.rotation.z = a + Math.PI / 2;
+    aHolder.add(new T.Mesh(actuatorGeoShared, darkMat));
+    grp.add(aHolder);
   }
+  add(new T.TorusGeometry(0.205, 0.012, 6, 24), glowMat, null, 0, 0.11, -1.96);
+  add(new T.RingGeometry(0.11, 0.215, 22), nozzleMat, null, 0, 0.11, -2.01);
   add(new T.CircleGeometry(0.22, 20), nozzleMat, null, 0, 0.11, -2.03);
   const cm = new T.SpriteMaterial({ map: ctx.glowTex, color: glowCol, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
   const cg = new T.Sprite(cm);
@@ -423,6 +739,11 @@ function buildShip(grp, glows, isBoss) {
   cg.userData.k = 0.9;
   grp.add(cg);
   glows.push(cg);
+
+  // Jato de plasma animado reagindo à aceleração e nitro
+  const exhaust = makePlasmaExhaust(isBoss);
+  grp.add(exhaust.group);
+  grp.userData.exhaust = exhaust;
 
   grp.scale.setScalar(SHIP_SCALE);
   return hullMat;
@@ -882,49 +1203,71 @@ function makeVolcanicRock() {
 const rockPool = [];
 for (let i = 0; i < 5; i++) {
   const r = makeVolcanicRock();
-  r.baseMat = new T.MeshStandardMaterial({
+  const fxArray = new Float32Array(AST_MAX * 2);
+  const fxAttr = new T.InstancedBufferAttribute(fxArray, 2);
+  fxAttr.setUsage(T.DynamicDrawUsage);
+  r.geo.setAttribute('aAstFx', fxAttr);
+  // Um único material PBR instanciado por geometria: aAstFx.x = emissive base (normal/lava), aAstFx.y = flash de impacto
+  const instMat = new T.MeshStandardMaterial({
     map: r.map, color: 0xffffff,
-    roughness: 0.68, metalness: 0.18, flatShading: true,
-    emissive: new T.Color(0xffffff), emissiveMap: r.emissive, emissiveIntensity: 0.98,
+    roughness: 0.68, metalness: 0.18, envMapIntensity: 0.38, flatShading: true,
+    emissive: new T.Color(0xffffff), emissiveMap: r.emissive, emissiveIntensity: 1.0,
   });
-  r.lavaMat = new T.MeshStandardMaterial({
-    map: r.map, color: 0xffffff,
-    roughness: 0.68, metalness: 0.18, flatShading: true,
-    emissive: new T.Color(0xffffff), emissiveMap: r.emissive, emissiveIntensity: 1.28,
-  });
+  instMat.customProgramCacheKey = () => 'orbita-ast-inst-v1';
+  instMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aAstFx;\nvarying vec2 vAstFx;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAstFx = aAstFx;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vAstFx;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n' +
+        'totalEmissiveRadiance *= vAstFx.x;\n' +
+        'totalEmissiveRadiance += vec3(1.0, 0.75 + vAstFx.y * 0.2, 0.45 + vAstFx.y * 0.5) * (vAstFx.y * 2.4);'
+      );
+  };
+  const instMesh = new T.InstancedMesh(r.geo, instMat, AST_MAX);
+  instMesh.frustumCulled = false;
+  instMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  instMesh.count = 0;
+  instMesh.visible = false;
+  ctx.scene.add(instMesh);
+  r.instMat = instMat;
+  r.instMesh = instMesh;
+  r.fxArray = fxArray;
+  r.fxAttr = fxAttr;
   rockPool.push(r);
   rockGeos.push(r.geo);
 }
-const flashMatPool = Array.from({ length: 8 }, () => ({
-  busy: false,
-  mat: new T.MeshStandardMaterial({
-    map: rockPool[0].map, color: 0xffffff,
-    roughness: 0.68, metalness: 0.18, flatShading: true,
-    emissive: new T.Color(0xffffff), emissiveMap: rockPool[0].emissive, emissiveIntensity: 1.5,
-  }),
-}));
-function acquireFlashMat(rock) {
-  for (let i = 0; i < flashMatPool.length; i++) {
-    const slot = flashMatPool[i];
-    if (!slot.busy) {
-      slot.busy = true;
-      slot.mat.map = rock.map;
-      slot.mat.emissiveMap = rock.emissive;
-      slot.mat.needsUpdate = false;
-      return slot;
+const astInstMeshes = rockPool.map((r) => r.instMesh);
+const _astCounts = new Int32Array(rockPool.length);
+function syncAsteroidInstances() {
+  for (let k = 0; k < rockPool.length; k++) _astCounts[k] = 0;
+  for (let i = 0; i < asteroids.length; i++) {
+    const a = asteroids[i];
+    if (!a.mesh.visible || a.grow <= 0.001) continue;
+    a.mesh.updateMatrix();
+    const idx = a.rockIdx;
+    const rk = rockPool[idx];
+    const slot = _astCounts[idx]++;
+    rk.instMesh.setMatrixAt(slot, a.mesh.matrix);
+    rk.fxArray[slot * 2] = a.baseEmissive;
+    rk.fxArray[slot * 2 + 1] = a.flash;
+  }
+  for (let k = 0; k < rockPool.length; k++) {
+    const rk = rockPool[k];
+    const c = _astCounts[k];
+    rk.instMesh.count = c;
+    rk.instMesh.visible = c > 0;
+    if (c > 0) {
+      rk.instMesh.instanceMatrix.needsUpdate = true;
+      rk.fxAttr.needsUpdate = true;
     }
   }
-  return null;
-}
-function releaseFlashMat(slot) {
-  if (slot) slot.busy = false;
 }
 const _remVel = new T.Vector3();
 const _hitPush = new T.Vector3();
-function makeRockMat(lava, small, geo) {
-  const t = rockPool[Math.max(0, rockGeos.indexOf(geo))];
-  return lava ? t.lavaMat : t.baseMat;
-}
 function randomTangent(dir) {
   const t = new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1));
   t.addScaledVector(dir, -t.dot(dir));
@@ -984,21 +1327,19 @@ function spawnAsteroid(anywhere, opts) {
   const hp = T0.hp;
   const rockIdx = (Math.random() * rockPool.length) | 0;
   const rock = rockPool[rockIdx];
-  const geo = rock.geo;
   const lava = Math.random() < 0.22;
-  const mat = lava ? rock.lavaMat : rock.baseMat;
-  const mesh = new T.Mesh(geo, mat);
+  const mesh = new T.Object3D();
   mesh.scale.setScalar(0.01);
   mesh.position.copy(dir).multiplyScalar(Rs * shell);
-  ctx.scene.add(mesh);
+  mesh.visible = true;
   const w = opts.w !== undefined ? opts.w : (Math.random() < 0.5 ? 1 : -1) * ctx.rnd(0.22, 0.46); // rad/s com sinal
   asteroids.push({
-    mesh, mat, baseMat: mat, rock, flashSlot: null, radius, tier, shell, hp, maxHp: hp, dir, velT, w, vr: opts.vr !== undefined ? opts.vr : 0,
+    mesh, rockIdx, rock, radius, tier, shell, hp, maxHp: hp, dir, velT, w, vr: opts.vr !== undefined ? opts.vr : 0,
     born: opts.born !== undefined ? opts.born : ctx.state.time,
     bound: !!opts.bound, home: shell,       // preso: fica na casca em que nasceu até levar uma colisão
     axis: new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize(),
     spin: ctx.rnd(-1.4, 1.4), flash: 0, lava, grow: 0, bumpT: -9,
-    baseEmissive: mat.emissiveIntensity,
+    baseEmissive: lava ? 1.28 : 0.98,
   });
   return asteroids[asteroids.length - 1];
 }
@@ -1106,15 +1447,11 @@ function removeAsteroid(i, withBoom) {
       puff(p, ctx.astRadius(a) * 1.6, _remVel);
     }
   }
-  if (a.flashSlot) {
-    releaseFlashMat(a.flashSlot);
-    a.flashSlot = null;
-  }
-  ctx.scene.remove(a.mesh);
   asteroids.splice(i, 1);
 }
 function clearAsteroids() {
-  for (let i = asteroids.length - 1; i >= 0; i--) removeAsteroid(i, false);
+  asteroids.length = 0;
+  syncAsteroidInstances();
 }
 
 /* ---------- poeira: objeto solto na casca, sem dano, que só colide (InstancedMesh único) ---------- */
@@ -1933,15 +2270,23 @@ function updateBoss(dt) {
   if (B.flash > 0) {
     B.flash = Math.max(0, B.flash - dt * 5);
     if (bossHullMat) {
-      bossHullMat.emissiveIntensity = 1 + B.flash * 2.8;
-      bossHullMat.emissive.setRGB(0.23 + B.flash * 0.77, 0.02 + B.flash * 0.45, 0.03 + B.flash * 0.45);
+      if (B.flash > 0) {
+        bossHullMat.emissiveIntensity = 0.45 + B.flash * 2.8;
+        bossHullMat.emissive.setRGB(0.165 + B.flash * 0.835, 0.02 + B.flash * 0.45, 0.03 + B.flash * 0.45);
+      } else {
+        bossHullMat.emissiveIntensity = 0.45;
+        bossHullMat.emissive.setHex(0x2a0508);
+      }
     }
   }
 
-  // brilho e rastro vermelho dos motores (mais forte com o nitro)
+  // brilho, plasma exhaust e rastro vermelho dos motores (mais forte com o nitro)
+  const bossThr = ctx.clamp(Math.abs(B.vel) / Math.max(1e-4, bossMaxV), 0, 1.6);
   bossEngineGlows.forEach((gl, i) => {
-    gl.scale.setScalar((1.45 + Math.sin(ctx.state.time * 32 + i * 2) * 0.18 + (B.nitroOn ? 0.75 : 0)) * (gl.userData.k || 1));
+    gl.scale.setScalar((0.78 + Math.sin(ctx.state.time * 32 + i * 2) * 0.09 + (B.nitroOn ? 0.32 : 0)) * (gl.userData.k || 1));
+    gl.material.opacity = 0.40;
   });
+  updatePlasmaExhaust(bossShip, ctx.state.time, bossThr, B.nitroOn ? 1 : 0, dt);
   if (ctx.state.mode === 'playing') {
     const fwd = _v2.set(0, 0, 1).applyQuaternion(bossShip.quaternion);
     const rightV = ctx._v3a.set(1, 0, 0).applyQuaternion(bossShip.quaternion);
@@ -2251,20 +2596,6 @@ function updateAsteroids(dt) {
     if (gs > 0.05 && (rWorld - aR <= ctx.state.R * ctx.view.ns || rWorld + aR >= LIMIT_OUT * Rs)) { consumeAsteroid(i, rWorld - aR <= ctx.state.R * ctx.view.ns); continue; }
     if (a.flash > 0) {
       a.flash = Math.max(0, a.flash - dt * 5);
-      if (a.flash > 0) {
-        if (!a.flashSlot && a.rock) {
-          a.flashSlot = acquireFlashMat(a.rock);
-          if (a.flashSlot) a.mesh.material = a.flashSlot.mat;
-        }
-        if (a.flashSlot) {
-          a.flashSlot.mat.emissiveIntensity = a.baseEmissive + a.flash * 3.2;
-          a.flashSlot.mat.emissive.setRGB(1, 0.75 + a.flash * 0.2, 0.45 + a.flash * 0.5);
-        }
-      } else if (a.flashSlot) {
-        a.mesh.material = a.baseMat;
-        releaseFlashMat(a.flashSlot);
-        a.flashSlot = null;
-      }
     }
     // colisão com a nave (com a imunidade ligada, as duas naves atravessam as pedras sem dano)
     if (ctx.state.mode === 'playing' && gs > 0.65 && !ctx.state.god) {
@@ -2292,10 +2623,12 @@ function updateAsteroids(dt) {
     }
   }
   if (ctx.state.mode !== 'intro') { collideAsteroids(); refillShells(dt); }
+  syncAsteroidInstances();
 }
 
 // os asteroides batem uns nos outros: se empurram, quicam, soltam faísca e perdem vida em impactos fortes (sem pontuar)
 const _ha = new T.Vector3(), _hb = new T.Vector3(), _hn = new T.Vector3();
+const _twQ = new T.Quaternion(), _twD = new T.Vector3(), _twW = new T.Vector3();
 function collideAsteroids() {              // quicam em 3D (massa pelo volume); batida forte tira 1 de vida, sem pontuar
   const Rs = ctx.shellR(), spd = Math.max(1e-4, ctx.astRate() * ctx.state.slow);
   const vel = (a, out) => out.copy(a.velT).multiplyScalar(a.w * spd * a.shell * Rs).addScaledVector(a.dir, (a.vr || 0) * Rs);
@@ -2351,12 +2684,14 @@ function collideAsteroids() {              // quicam em 3D (massa pelo volume); 
   }
   breakBumped();
 }
-// soma giro à pedra: tq vem no espaço do mundo e é convertido para o eixo local da malha
+// soma giro à pedra: tq vem no espaço do mundo e é convertido para o eixo local (zero alocações)
 function twist(a, tq, gain) {
-  const d = tq.clone().applyQuaternion(a.mesh.quaternion.clone().invert()).multiplyScalar(gain * 0.8);
-  const w = a.axis.clone().multiplyScalar(a.spin).add(d), l = w.length();
+  _twQ.copy(a.mesh.quaternion).invert();
+  _twD.copy(tq).applyQuaternion(_twQ).multiplyScalar(gain * 0.8);
+  _twW.copy(a.axis).multiplyScalar(a.spin).add(_twD);
+  const l = _twW.length();
   if (l < 1e-5) return;
-  a.axis.copy(w).divideScalar(l); a.spin = Math.min(6, l);
+  a.axis.copy(_twW).divideScalar(l); a.spin = Math.min(6, l);
 }
 // dano de batida conforme a força sentida (velocidade × peso do outro); 0,3 s de proteção
 function bumpDamage(a, force, n, sg) {
@@ -2626,6 +2961,7 @@ function updateRipples() {
     aimRange,
     applyShellDevHighlight,
     applyShellVisibility,
+    astInstMeshes,
     astShellWires,
     asteroids,
     bh,
@@ -2705,6 +3041,7 @@ function updateRipples() {
     updateHitShells,
     updateMissiles,
     updateParticles,
+    updatePlasmaExhaust,
     updateRipples,
     useBomb,
   });

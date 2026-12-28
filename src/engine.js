@@ -105,7 +105,7 @@ const state = {
   score: 0, level: 0, hull: 100, combo: 0, comboT: 0,
   invuln: 0, shieldPulse: 0, god: false, noAst: false, showHits: false, hideShells: true, sensors: false,
   camMode: false, camPrev: null, camSaved: null, cam: { az: 0, el: 0.5, dist: 14 }, run: 0, time: 0, R: R_MIN, Rtarget: R_MIN, speedMul: 1, slow: 1,
-  flash: 0, hurt: 0, fade: 0, shake: 0, hitstop: 0, spawnT: 0, fireCD: 0, toasts: 0, spin: 0, camPsi: 0.69, bombCD: 0, missileCD: 0, nitro: 1, nitroOn: false, nitroArmed: false, nitroLock: false, nitroHeat: 0, nitroHeatHold: 0, heat: 0, heatHold: 0, overheat: false,
+  flash: 0, hurt: 0, fade: 0, shake: 0, hitstop: 0, motionBlur: 0, spawnT: 0, fireCD: 0, toasts: 0, spin: 0, camPsi: 0.69, bombCD: 0, missileCD: 0, nitro: 1, nitroOn: false, nitroArmed: false, nitroLock: false, nitroHeat: 0, nitroHeatHold: 0, heat: 0, heatHold: 0, overheat: false,
   best: 0, victoryT: 0, victoryR0: 3, finalScale: false, introT: 0, introTh: 1.45,
 };
 // Estado e vetores fixos de camera shake direcional e hitstop (zero alocações no loop)
@@ -932,7 +932,7 @@ function resetGame() {
   state.score = 0; state.level = 0; state.hull = 100; state.combo = 0; state.comboT = 0; state.kills = 0;
   state.R = R_FIXO; state.Rtarget = R_FIXO; state.speedMul = 1; state.slow = 1;
   state.victoryT = 0; state.finalScale = false;
-  ctx.bombFila = []; ctx.bombSom = -9; state.run = 0; state.invuln = 1.6; state.coast = false; state.shieldHit = false; state.shieldPulse = 0; ctx.clearPuffs(); state.flash = 0; state.hurt = 0; state.shake = 0; state.hitstop = 0; _shakeKick.set(0, 0, 0); state.spawnT = 0; state.fireCD = 0; state.bombCD = 0; state.missileCD = 0;
+  ctx.bombFila = []; ctx.bombSom = -9; state.run = 0; state.invuln = 1.6; state.coast = false; state.shieldHit = false; state.shieldPulse = 0; ctx.clearPuffs(); state.flash = 0; state.hurt = 0; state.shake = 0; state.hitstop = 0; state.motionBlur = 0; _shakeKick.set(0, 0, 0); state.spawnT = 0; state.fireCD = 0; state.bombCD = 0; state.missileCD = 0;
   state.nitro = 1; state.nitroOn = false; state.nitroArmed = false; state.nitroLock = false;
   state.nitroHeat = 0; state.nitroHeatHold = 0;
   state.heat = 0; state.heatHold = 0; state.overheat = false; ctx.input.burst = false; ctx.input.lever = 0; { const kn = document.getElementById('leverKnob'); if (kn) kn.style.top = '90%'; }
@@ -1161,11 +1161,12 @@ function drawAim(dt, playing) {
   const Rs = shellR(), s = shipState, reach = BULLET_REACH * Rs;
   const speed = ctx.boltW() * Rs + Math.max(0, s.velocity.dot(s.fwd));
   const tg = findTarget(), a = tg && tg.a;
-  const near = a && a.mesh.position.distanceTo(ctx.ship.position) <= ctx.aimRange() ? a : null;
+  const aObj = a ? tgtObj(a) : null;
+  const near = aObj && aObj.position.distanceTo(ctx.ship.position) <= ctx.aimRange() ? a : null;
   aimDrawn = true;
   let dist = reach * 0.3, far = false, lead = null, tp = null;
   if (near) {
-    const p = a.mesh.position;
+    const p = aObj.position;
     if (aimObj !== a) { aimObj = a; _hudVel.set(0, 0, 0); }
     else if (dt > 0) { _hudTmp.copy(p).sub(_hudLast).divideScalar(dt); _hudVel.lerp(_hudTmp, 1 - Math.exp(-6 * dt)); }
     _hudLast.copy(p);
@@ -1338,6 +1339,15 @@ function update(dt) {
   if (byLever && speedGoal === 0 && Math.abs(ss.vel) < 1e-4) ss.vel = 0;
   if (state.mode === 'victory') ss.vel = damp(ss.vel, SPD_MAX * speedF(state.R) * (0.5 + 2.6 * diveP), 2.0, dt);   // espirala mais rápido caindo
   const spdFrac = clamp(ss.vel / Math.max(1e-4, speedMax), 0, 1);
+  let mbTarget = 0;
+  if (playing) {
+    const mbThr = VFX_CFG.motionBlur.speedThreshold;
+    const hiSpd = clamp((spdFrac - mbThr) / Math.max(0.01, 1 - mbThr), 0, 1);
+    mbTarget = clamp(hiSpd * 0.55 + (state.nitroOn ? 0.55 : 0), 0, 1);
+  } else if (state.mode === 'victory') {
+    mbTarget = clamp(diveP * 0.6, 0, 1);
+  }
+  state.motionBlur = damp(state.motionBlur, mbTarget, 6.0, dt);
   if (state.mode === 'over') ss.fall = Math.min(1, ss.fall + dt * 0.38);
 
   // vira o rumo em torno da normal da casca (steer > 0 = direita na tela)
@@ -1507,10 +1517,11 @@ function update(dt) {
 
   ctx.engineGlows.forEach((gl, i) => {
     const f = Math.min(1, thr);
-    const sc = (1.35 + Math.sin(state.time * 30 + i * 2) * 0.16 + (playing ? 0.25 : 0) + (state.nitroOn ? 0.75 : 0)) * (0.3 + 0.7 * f);
+    const sc = (0.76 + Math.sin(state.time * 30 + i * 2) * 0.08 + (playing ? 0.12 : 0) + (state.nitroOn ? 0.32 : 0)) * (0.28 + 0.72 * f);
     gl.scale.setScalar(sc * (gl.userData.k || 1));
-    gl.material.opacity = 0.95 * Math.min(1, thr * 1.4);   // parado: apaga
+    gl.material.opacity = 0.38 * Math.min(1, thr * 1.4);   // halo sutil para destacar o jato de plasma
   });
+  ctx.updatePlasmaExhaust(ctx.ship, state.time, thr, state.nitroOn ? 1 : 0, dt);
 
   ctx.updateAsteroids(dt);
   ctx.updateBoss(dt);
@@ -2087,6 +2098,9 @@ window.__HORIZONTE__ = {
       grainCount: ctx.getGrainCount(),
       asteroids: ctx.asteroids.length,
       dust: ctx.dust.length,
+      hasIBL: !!(ctx.scene && ctx.scene.environment),
+      astInstancedBatches: ctx.astInstMeshes ? ctx.astInstMeshes.length : 0,
+      motionBlurUniform: ctx.getVfxDebug ? Number(ctx.getVfxDebug().motionBlur.toFixed(5)) : 0,
     };
   },
   killAll() { for (let i = ctx.asteroids.length - 1; i >= 0; i--) { state.kills++; addScore(25); ctx.removeAsteroid(i, true); } },

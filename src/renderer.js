@@ -80,6 +80,83 @@ scene.add(rimLight);
 const hazardRim = new T.DirectionalLight(0xffa650, 0.55); hazardRim.position.set(-30, -12, -28); scene.add(hazardRim);
 const allyRim = new T.DirectionalLight(0x35e6ff, 0.45); allyRim.position.set(-22, 14, 30); scene.add(allyRim);
 
+// IBL leve (executado uma única vez na inicialização): mapa equiretangular inspirado no céu/nebulosa e no disco de acreção
+(function buildIBL() {
+  if (!T.PMREMGenerator) return;
+  const W = 256, H = 128;
+  const envCanvas = document.createElement('canvas');
+  envCanvas.width = W;
+  envCanvas.height = H;
+  const ex = envCanvas.getContext('2d');
+  if (!ex) return;
+
+  // Gradiente espacial profundo
+  const bg = ex.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0.0, '#030816');
+  bg.addColorStop(0.48, '#08162f');
+  bg.addColorStop(1.0, '#050a18');
+  ex.fillStyle = bg;
+  ex.fillRect(0, 0, W, H);
+
+  // Faixa diagonal da nebulosa em índigo e ciano
+  ex.save();
+  ex.translate(W * 0.5, H * 0.42);
+  ex.rotate(-0.26);
+  const neb = ex.createLinearGradient(0, -34, 0, 34);
+  neb.addColorStop(0.0, 'rgba(65, 205, 255, 0)');
+  neb.addColorStop(0.35, 'rgba(65, 205, 255, 0.34)');
+  neb.addColorStop(0.60, 'rgba(115, 130, 230, 0.28)');
+  neb.addColorStop(1.0, 'rgba(65, 205, 255, 0)');
+  ex.fillStyle = neb;
+  ex.fillRect(-W, -34, W * 2, 68);
+  ex.restore();
+
+  // Reflexo quente do disco de acreção no hemisfério inferior/frontal
+  const diskGlow = ex.createRadialGradient(W * 0.50, H * 0.72, 2, W * 0.50, H * 0.72, 58);
+  diskGlow.addColorStop(0.0, 'rgba(255, 232, 196, 0.92)');
+  diskGlow.addColorStop(0.32, 'rgba(255, 148, 68, 0.65)');
+  diskGlow.addColorStop(0.68, 'rgba(255, 58, 72, 0.30)');
+  diskGlow.addColorStop(1.0, 'rgba(255, 58, 72, 0)');
+  ex.fillStyle = diskGlow;
+  ex.fillRect(0, 0, W, H);
+
+  // Faixa especular fria ciano no hemisfério superior (dobra luz no canopy e dorso)
+  const topStrip = ex.createRadialGradient(W * 0.30, H * 0.26, 2, W * 0.30, H * 0.26, 62);
+  topStrip.addColorStop(0.0, 'rgba(120, 235, 255, 0.58)');
+  topStrip.addColorStop(0.55, 'rgba(65, 165, 255, 0.18)');
+  topStrip.addColorStop(1.0, 'rgba(65, 165, 255, 0)');
+  ex.fillStyle = topStrip;
+  ex.fillRect(0, 0, W, H);
+
+  // Pequenos pontos estelares determinísticos para brilho especular ao inclinar a nave
+  ex.fillStyle = 'rgba(225, 245, 255, 0.85)';
+  for (let i = 0; i < 28; i++) {
+    const sx = ((i * 73 + 19) % 256);
+    const sy = ((i * 41 + 13) % 104) + 8;
+    const sr = (i % 5 === 0) ? 1.8 : 1.0;
+    ex.beginPath();
+    ex.arc(sx, sy, sr, 0, TAU);
+    ex.fill();
+  }
+
+  let envSrcTex = null;
+  let pmrem = null;
+  try {
+    envSrcTex = new T.CanvasTexture(envCanvas);
+    envSrcTex.mapping = T.EquirectangularReflectionMapping;
+    if (T.sRGBEncoding !== undefined) envSrcTex.encoding = T.sRGBEncoding;
+    pmrem = new T.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    const envRT = pmrem.fromEquirectangular(envSrcTex);
+    scene.environment = envRT.texture;
+  } catch (e) {
+    // Fallback silencioso caso o driver não suporte PMREM
+  } finally {
+    if (envSrcTex) envSrcTex.dispose();
+    if (pmrem) pmrem.dispose();
+  }
+})();
+
 /* ======================================================================
    TEXTURAS PROCEDURAIS
    ====================================================================== */
@@ -219,6 +296,7 @@ const passComp = makePass(
   'uniform vec2 uBhUv; uniform float uBhRad; uniform float uAspect; uniform float uLensStrength;\n' +
   'uniform float uMaxLensOffset; uniform float uLensOuterMul;\n' +
   'uniform float uCaBase; uniform float uCaHurt; uniform float uCaFlash; uniform float uCaShake;\n' +
+  'uniform float uMotionBlur; uniform float uMbEdgeStart; uniform float uMbEdgeEnd;\n' +
   'varying vec2 vUv;\n' +
   'float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\n' +
   'vec3 acesLight(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }\n' +
@@ -247,6 +325,18 @@ const passComp = makePass(
   '    texture2D(tScene, lUv).g,\n' +
   '    texture2D(tScene, clamp(lUv - ca * 0.95, vec2(0.001), vec2(0.999))).b\n' +
   '  );\n' +
+  '  if (uMotionBlur > 0.0005) {\n' +
+  '    float radDist = length(d);\n' +
+  '    float edgeMask = smoothstep(uMbEdgeStart, uMbEdgeEnd, radDist);\n' +
+  '    if (edgeMask > 0.001) {\n' +
+  '      vec2 mbStep = d * (uMotionBlur * edgeMask);\n' +
+  '      vec3 mbAcc = base * 0.34;\n' +
+  '      mbAcc += texture2D(tScene, clamp(lUv - mbStep * 0.35, vec2(0.001), vec2(0.999))).rgb * 0.26;\n' +
+  '      mbAcc += texture2D(tScene, clamp(lUv - mbStep * 0.72, vec2(0.001), vec2(0.999))).rgb * 0.22;\n' +
+  '      mbAcc += texture2D(tScene, clamp(lUv - mbStep * 1.15, vec2(0.001), vec2(0.999))).rgb * 0.18;\n' +
+  '      base = mix(base, mbAcc, edgeMask);\n' +
+  '    }\n' +
+  '  }\n' +
   '  vec3 bloom = texture2D(tBloom, lUv).rgb * uTightW + texture2D(tBloomWide, lUv).rgb * uWideW;\n' +
   '  vec3 col = base + bloom;\n' +
   '  col = mix(col / (1.0 + col * 0.20), acesLight(col * 1.08), 0.55);\n' +
@@ -278,6 +368,9 @@ const passComp = makePass(
     uCaHurt: { value: VFX_CFG.ca.hurtBoost },
     uCaFlash: { value: VFX_CFG.ca.flashBoost },
     uCaShake: { value: VFX_CFG.ca.shakeBoost },
+    uMotionBlur: { value: 0 },
+    uMbEdgeStart: { value: VFX_CFG.motionBlur.edgeStart },
+    uMbEdgeEnd: { value: VFX_CFG.motionBlur.edgeEnd },
   }
 );
 
@@ -718,6 +811,12 @@ function render() {
   u.uHurt.value = ctx.state.hurt;
   u.uShake.value = ctx.state.shake;
   u.uFade.value = 1 - ctx.state.fade;
+  let mbAmt = 0;
+  if (qScale > VFX_CFG.motionBlur.qScaleMin) {
+    const qMb = ctx.clamp((qScale - VFX_CFG.motionBlur.qScaleMin) / Math.max(0.01, 1.0 - VFX_CFG.motionBlur.qScaleMin), 0, 1);
+    mbAmt = (ctx.state.motionBlur || 0) * VFX_CFG.motionBlur.strength * qMb;
+  }
+  u.uMotionBlur.value = mbAmt;
   renderer.setRenderTarget(null);
   renderer.render(passComp.scene, fsCam);
 }
@@ -751,7 +850,12 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-
+function getVfxDebug() {
+  return {
+    hasEnv: !!scene.environment,
+    motionBlur: passComp.mat.uniforms.uMotionBlur.value,
+  };
+}
 
   Object.assign(ctx, {
     _topN,
@@ -759,6 +863,7 @@ window.addEventListener('resize', resize);
     canvas,
     discTex,
     fitFrame,
+    getVfxDebug,
     glowTex,
     holeLight,
     lensTex,

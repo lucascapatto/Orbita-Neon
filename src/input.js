@@ -357,21 +357,284 @@ if (isTouch) {
 }
 
 
-const pad = { ax: 0, ay: 0, rx: 0, ry: 0, up: 0, down: 0, yl: 0, yr: 0, left: 0, right: 0, fire: false, prev: [] };
-const dz = (v) => Math.abs(v) < 0.1 ? 0 : Math.sign(v) * (Math.abs(v) - 0.1) / 0.9;
+// ---------- Controle Bluetooth / Gamepad API (zero alocações por frame) ----------
+const PAD_DEADZONE = 0.15;
+const PAD_CURVE = 1.65;
+const _ls = { x: 0, y: 0 };
+const _rs = { x: 0, y: 0 };
+const pad = {
+  ax: 0, ay: 0, rx: 0, ry: 0,
+  up: 0, down: 0, yl: 0, yr: 0,
+  left: 0, right: 0, fire: false,
+  connected: false, active: false, id: '',
+  prev: new Uint8Array(18),
+};
+let preferredPadIndex = -1;
+let lastConnectedIndex = -1;
+let padUiActive = false;
+let padToastTimer = 0;
+const padToastEl = document.getElementById('padToast');
+
+// Deadzone 1D com curva suave para gatilhos e eixos escalares
+function dz(v) {
+  const av = Math.abs(v);
+  if (av <= PAD_DEADZONE) return 0;
+  const norm = Math.min(1, (av - PAD_DEADZONE) / (1 - PAD_DEADZONE));
+  return Math.sign(v) * Math.pow(norm, 1.4);
+}
+
+// Deadzone radial com curva suave, escrevendo diretamente no objeto reutilizável (sem alocação)
+function radialStick(x, y, out) {
+  const m = Math.hypot(x, y);
+  if (m <= PAD_DEADZONE) {
+    out.x = 0;
+    out.y = 0;
+    return;
+  }
+  const norm = Math.min(1, (m - PAD_DEADZONE) / (1 - PAD_DEADZONE));
+  const scaled = Math.pow(norm, PAD_CURVE) / m;
+  out.x = x * scaled;
+  out.y = y * scaled;
+}
+
+function readAxis(g, i) {
+  return (g && g.axes && i < g.axes.length) ? (g.axes[i] || 0) : 0;
+}
+
+function readBtn(g, i) {
+  if (!g || !g.buttons || i >= g.buttons.length || !g.buttons[i]) return 0;
+  const bt = g.buttons[i];
+  return bt.value || (bt.pressed ? 1 : 0);
+}
+
+function formatPadName(rawId) {
+  const clean = String(rawId || '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+  if (!clean) return 'CONTROLE BLUETOOTH';
+  return clean.length > 26 ? clean.slice(0, 26).trim() : clean;
+}
+
+function showPadToast(msg, isOff) {
+  if (!padToastEl) return;
+  padToastEl.textContent = msg;
+  padToastEl.classList.toggle('off', !!isOff);
+  padToastEl.classList.add('on');
+  clearTimeout(padToastTimer);
+  padToastTimer = setTimeout(() => {
+    padToastEl.classList.remove('on');
+  }, 2400);
+}
+
+function setGamepadActive(on) {
+  const next = !!on;
+  if (next === padUiActive) return;
+  padUiActive = next;
+  pad.active = next;
+  document.body.classList.toggle('gamepad-active', next);
+}
+
+function zeroPadState() {
+  pad.ax = 0; pad.ay = 0; pad.rx = 0; pad.ry = 0;
+  pad.up = 0; pad.down = 0; pad.yl = 0; pad.yr = 0;
+  pad.left = 0; pad.right = 0; pad.fire = false;
+}
+
+function safeGetGamepads() {
+  try {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
+    return navigator.getGamepads() || null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function findActiveGamepad(pads) {
+  if (!pads) return null;
+  const len = pads.length || 0;
+  if (preferredPadIndex >= 0 && preferredPadIndex < len) {
+    const pref = pads[preferredPadIndex];
+    if (pref && pref.connected) return pref;
+  }
+  for (let i = 0; i < len; i++) {
+    const g = pads[i];
+    if (g && g.connected) return g;
+  }
+  return null;
+}
+
+// Restaura imediatamente a opacidade dos controles touch ao tocar na tela
+window.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') setGamepadActive(false);
+}, { passive: true });
+window.addEventListener('touchstart', () => {
+  setGamepadActive(false);
+}, { passive: true });
+
+window.addEventListener('gamepadconnected', (e) => {
+  const g = e && e.gamepad;
+  if (!g) return;
+  preferredPadIndex = g.index;
+  lastConnectedIndex = g.index;
+  pad.connected = true;
+  pad.id = g.id || '';
+  showPadToast('🎮 CONECTADO · ' + formatPadName(pad.id), false);
+});
+
+window.addEventListener('gamepaddisconnected', (e) => {
+  const g = e && e.gamepad;
+  const discIdx = g ? g.index : -1;
+  if (discIdx === lastConnectedIndex || discIdx === preferredPadIndex) {
+    zeroPadState();
+    pad.prev.fill(0);
+    const other = findActiveGamepad(safeGetGamepads());
+    if (other && other.index !== discIdx) {
+      preferredPadIndex = other.index;
+      lastConnectedIndex = other.index;
+      pad.connected = true;
+      pad.id = other.id || '';
+      showPadToast('🎮 CONECTADO · ' + formatPadName(pad.id), false);
+    } else {
+      preferredPadIndex = -1;
+      lastConnectedIndex = -1;
+      pad.connected = false;
+      pad.id = '';
+      setGamepadActive(false);
+      showPadToast('🎮 CONTROLE DESCONECTADO', true);
+    }
+  }
+});
+
 function pollPad() {
-  let g = null;   // a prévia do chat bloqueia o controle: sem isto o erro travaria o jogo
-  try { g = Array.from((navigator.getGamepads && navigator.getGamepads()) || []).find((x) => x && x.connected); } catch (err) {}
-  const b = (i) => (g && g.buttons[i]) ? g.buttons[i].value || (g.buttons[i].pressed ? 1 : 0) : 0;
-  const a = (i) => g ? dz(g.axes[i] || 0) : 0;
-  pad.ax = a(0); pad.ay = -a(1); pad.ry = -a(3); pad.rx = a(2);
-  pad.down = dz(b(4)); pad.up = dz(b(5)); pad.yl = dz(b(6)); pad.yr = dz(b(7)); pad.left = b(14); pad.right = b(15);
-  pad.fire = b(0) > 0.5;
-  [[1, ctx.fireMissile], [2, ctx.useBomb], [3, toggleNitro]].forEach(([i, fn]) => {
-    const on = b(i) > 0.5;
-    if (on && !pad.prev[i] && ctx.state.mode === 'playing') fn();
-    pad.prev[i] = on;
-  });
+  const g = findActiveGamepad(safeGetGamepads());
+  if (!g) {
+    if (pad.connected) {
+      preferredPadIndex = -1;
+      lastConnectedIndex = -1;
+      pad.connected = false;
+      pad.id = '';
+      pad.prev.fill(0);
+      setGamepadActive(false);
+      showPadToast('🎮 CONTROLE DESCONECTADO', true);
+    }
+    zeroPadState();
+    return;
+  }
+
+  // Detecta controle conectado antes do registro dos listeners ou sem evento gamepadconnected
+  if (!pad.connected || g.index !== lastConnectedIndex) {
+    preferredPadIndex = g.index;
+    lastConnectedIndex = g.index;
+    pad.connected = true;
+    pad.id = g.id || '';
+    showPadToast('🎮 CONECTADO · ' + formatPadName(pad.id), false);
+  }
+
+  // Analógico esquerdo (eixos 0/1) + D-pad (botões 12..15): direção da nave (respeita invY em freeFlight/applyCamMode)
+  radialStick(readAxis(g, 0), readAxis(g, 1), _ls);
+  const dUp = readBtn(g, 12) > 0.5 ? 1 : 0;
+  const dDown = readBtn(g, 13) > 0.5 ? 1 : 0;
+  const dLeft = readBtn(g, 14) > 0.5 ? 1 : 0;
+  const dRight = readBtn(g, 15) > 0.5 ? 1 : 0;
+  pad.ax = ctx.clamp(_ls.x + (dRight - dLeft), -1, 1);
+  pad.ry = ctx.clamp(-_ls.y + (dUp - dDown), -1, 1);
+  pad.left = 0;
+  pad.right = 0;
+  pad.yl = 0;
+  pad.yr = 0;
+
+  // Analógico direito (eixos 2/3): rolagem auxiliar e ajuste de potência/aceleração
+  radialStick(readAxis(g, 2), readAxis(g, 3), _rs);
+  pad.rx = _rs.x;
+  pad.ay = -_rs.y;
+
+  // Leitura escalar dos botões do padrão Standard Gamepad
+  const bA = readBtn(g, 0) > 0.5 ? 1 : 0;
+  const bB = readBtn(g, 1) > 0.5 ? 1 : 0;
+  const bX = readBtn(g, 2) > 0.5 ? 1 : 0;
+  const bY = readBtn(g, 3) > 0.5 ? 1 : 0;
+  const bLB = readBtn(g, 4) > 0.5 ? 1 : 0;
+  const bRB = readBtn(g, 5) > 0.5 ? 1 : 0;
+  const bLT = readBtn(g, 6) > 0.35 ? 1 : 0;
+  const bRT = readBtn(g, 7) > 0.25 ? 1 : 0;
+  const bSelect = readBtn(g, 8) > 0.5 ? 1 : 0;
+  const bStart = readBtn(g, 9) > 0.5 ? 1 : 0;
+  const bL3 = readBtn(g, 10) > 0.5 ? 1 : 0;
+  const bR3 = readBtn(g, 11) > 0.5 ? 1 : 0;
+
+  const mode = ctx.state.mode;
+  const playing = mode === 'playing';
+  const infoEl = document.getElementById('info');
+  const infoOpen = !!(infoEl && !infoEl.classList.contains('hidden'));
+  const prev = pad.prev;
+
+  // Tiro contínuo: RT/R2 ou A/Cross
+  pad.fire = playing && (bA === 1 || bRT === 1);
+
+  // Nitro / aceleração: LB/L1 ou X/Square
+  const nitroEdge = (bLB === 1 && !prev[4]) || (bX === 1 && !prev[2]);
+  if (nitroEdge && playing) toggleNitro();
+  const nitroHeld = bLB === 1 || bX === 1;
+  pad.up = (playing && nitroHeld && !ctx.state.nitroOn && (ctx.state.nitroLock || ctx.state.nitro < 0.10)) ? 1 : 0;
+  pad.down = 0;
+
+  // Bomba EMP: RB/R1 ou B/Circle (em B também fecha painéis abertos)
+  const bombEdge = (bRB === 1 && !prev[5]) || (bB === 1 && !prev[1]);
+  if (bB === 1 && !prev[1] && infoOpen) {
+    ctx.openInfo(false);
+  } else if (bB === 1 && !prev[1] && mode === 'paused' && (cfgPanel.classList.contains('on') || helpPanel.classList.contains('on'))) {
+    setCfg(false);
+    helpPanel.classList.remove('on');
+  } else if (bombEdge && playing) {
+    haptic('bomb');
+    ctx.useBomb();
+  }
+
+  // Trava de mira (Y/Triangle) e troca direta de alvo (R3)
+  if (bY === 1 && !prev[3] && playing && ctx.toggleLock) ctx.toggleLock();
+  if (bR3 === 1 && !prev[11] && playing && ctx.cycleTarget) ctx.cycleTarget();
+
+  // Míssil teleguiado (LT/L2)
+  if (bLT === 1 && !prev[6] && playing) {
+    haptic('missile');
+    ctx.fireMissile();
+  }
+
+  // Modos auxiliares: Órbita (Select/Back) e Perseguição (L3)
+  if (bSelect === 1 && !prev[8] && playing && ctx.toggleOrbit) ctx.toggleOrbit();
+  if (bL3 === 1 && !prev[10] && playing && ctx.toggleChase) ctx.toggleChase();
+
+  // Start/Menu: fecha manual, inicia/reinicia no menu ou pausa/retoma durante a partida
+  if (bStart === 1 && !prev[9]) {
+    if (infoOpen) {
+      ctx.openInfo(false);
+    } else if (mode === 'menu' || mode === 'over') {
+      Sound.init();
+      if (ctx.tryAutoFullscreen) ctx.tryAutoFullscreen();
+      ctx.startGameFaded();
+    } else if (mode === 'playing' || mode === 'paused') {
+      ctx.togglePause();
+    }
+  } else if (bA === 1 && !prev[0] && !infoOpen && (mode === 'menu' || mode === 'over')) {
+    Sound.init();
+    if (ctx.tryAutoFullscreen) ctx.tryAutoFullscreen();
+    ctx.startGameFaded();
+  }
+
+  // Atenua controles touch assim que qualquer eixo ou botão do controle for utilizado
+  const anyInput = (
+    _ls.x !== 0 || _ls.y !== 0 || _rs.x !== 0 || _rs.y !== 0 ||
+    bA || bB || bX || bY || bLB || bRB || bLT || bRT ||
+    bSelect || bStart || bL3 || bR3 || dUp || dDown || dLeft || dRight
+  );
+  if (anyInput) setGamepadActive(true);
+
+  prev[0] = bA; prev[1] = bB; prev[2] = bX; prev[3] = bY;
+  prev[4] = bLB; prev[5] = bRB; prev[6] = bLT; prev[7] = bRT;
+  prev[8] = bSelect; prev[9] = bStart; prev[10] = bL3; prev[11] = bR3;
+  prev[12] = dUp; prev[13] = dDown; prev[14] = dLeft; prev[15] = dRight;
 }
 
 const camKeys = {}, camPtr = new Map();

@@ -441,6 +441,15 @@ function toggleLock() {
   s.attackOn = true; s.chase = false; s.orbit = 0; engage(t);
   toast('ATAQUE AUTOMÁTICO', 'LIGADO');
 }
+function cycleTarget() {
+  const s = shipState;
+  if (state.mode !== 'playing' || s.auto) return;
+  if (!s.lockT) { toggleLock(); return; }
+  const next = nearestTarget(s.lockT);
+  if (!next) { toggleLock(); return; }
+  s.attackOn = true; s.chase = false; s.orbit = 0; engage(next);
+  toast('ALVO', next.isBoss ? 'NAVE INIMIGA' : 'PRÓXIMO ALVO');
+}
 // perseguição: o alvo mais centrado à frente do bico; só aponta e segue, sem usar armas
 function chaseCandidate() {
   let best = null, bc = 0.5;                  // até 60° do bico
@@ -894,7 +903,7 @@ function applyCamMode() {
   c.last = now;
   const k = (...n) => (n.some((x) => ctx.camKeys[x]) ? 1 : 0), lim = (v) => clamp(v, -1, 1);
   if (!c.q) { c.q = ctx.camera.quaternion.clone().multiply(new T.Quaternion(0, 1, 0, 0)); c.vel = 0; c.w = new T.Vector3(); }   // +Z = frente, como na nave
-  const pitch = lim(k('ArrowUp') - k('ArrowDown') + ctx.look.y + ctx.tilt.y + ctx.pad.ry);
+  const pitch = ctx.invY * lim(k('ArrowUp') - k('ArrowDown') + ctx.look.y + ctx.tilt.y + ctx.pad.ry);
   const yaw = lim(k('KeyA', 'KeyQ') - k('KeyD', 'KeyE') + ctx.pad.yl - ctx.pad.yr + ctx.pad.left - ctx.pad.right - ctx.input.ax - ctx.pad.ax) - ctx.tilt.x * 2;
   const roll = lim(k('ArrowRight') - k('ArrowLeft') + ctx.look.x + ctx.pad.rx);
   const gas = lim(k('KeyW') - k('KeyS') + ctx.input.ay + (ctx.input.lever || 0) + ctx.pad.ay + ctx.pad.up - ctx.pad.down);
@@ -1271,7 +1280,6 @@ function update(dt) {
 
   // ---- nave: voa sobre a casca (rumo + velocidade), câmera sempre atrás dela
   const ss = shipState;
-  ctx.pollPad();
   const flying = state.mode === 'playing';
   let steer = 0, throttle = 0;
   if (state.mode === 'menu') {
@@ -1384,7 +1392,7 @@ function update(dt) {
     let fired = false;
     if (shipState.lockT && !shipState.chase) attackFire(dt);
     const autoShot = !!(shipState.lockT && shipState.lockFiring);
-    if ((autoShot || ctx.input.fire || ctx.input.burst || ctx.input.pointerFire) && state.fireCD <= 0 && !state.overheat) {
+    if ((autoShot || ctx.input.fire || ctx.input.burst || ctx.input.pointerFire || ctx.pad.fire) && state.fireCD <= 0 && !state.overheat) {
       ctx.fireBullet();
       state.fireCD = ctx.input.burst || autoShot ? 0.08 : 0.20;
       fired = true;
@@ -1815,6 +1823,7 @@ function update(dt) {
     bossState,
     clamp,
     computeView,
+    cycleTarget,
     damp,
     dustContactR,
     fmtScore,
@@ -1840,7 +1849,10 @@ function update(dt) {
     state,
     toast,
     toggleCamMode,
+    toggleChase,
+    toggleLock,
     toggleMute,
+    toggleOrbit,
     togglePause,
     triggerHitstop,
     tryAutoFullscreen,
@@ -2035,6 +2047,7 @@ function loop() {
       }
     }
   }
+  ctx.pollPad();
   if (state.mode !== 'paused') {
     let simDt = dt;
     if (state.hitstop > 0) {
@@ -2097,7 +2110,7 @@ window.__HORIZONTE__ = {
   get qScale() { return ctx.qScale; }, set qScale(v) { ctx.qScale = v; ctx.resize(); },
   get shipPos() { return ctx.ship.position.clone(); },
   get bulletCount() { return ctx.bullets.filter((b) => b.alive).length; },
-  findTarget, unbind: ctx.unbind, grains: ctx.grains, toggleOrbit, toggleLock, lockCandidate,
+  findTarget, unbind: ctx.unbind, grains: ctx.grains, toggleOrbit, toggleLock, lockCandidate, cycleTarget, pad: ctx.pad, pollPad: ctx.pollPad,
   get particleCount() { return ctx.getParticleCount(); },
   get grainCount() { return ctx.getGrainCount(); },
   getPerfStats() {

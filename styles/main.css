@@ -721,3 +721,36 @@ body.baixo.fs #stick, body.baixo.fs #cross, body.baixo.fs #fireBtn, body.baixo.f
 body.baixo.fs #bombBtn, body.baixo.fs #missileBtn, body.baixo.fs #nitroBtn, body.baixo.fs #btn3Btn, body.baixo.fs #btn4Btn{
   translate:0 -10px !important;
 }
+
+/* ---------- Fase 5/8: controle Bluetooth (Gamepad API) ---------- */
+#touch{transition:opacity .28s ease;}
+body.touch.gamepad-active #touch{opacity:.14;}
+#padToast{
+  position:fixed;
+  left:50%;
+  top:calc(env(safe-area-inset-top, 0px) + 56px);
+  transform:translate(-50%, -8px);
+  z-index:55;
+  pointer-events:none;
+  opacity:0;
+  max-width:min(320px, calc(100vw - 32px));
+  padding:6px 14px;
+  border-radius:999px;
+  border:1px solid rgba(72,216,255,.55);
+  background:rgba(5,11,26,.86);
+  color:#d8f6ff;
+  box-shadow:0 0 18px rgba(53,230,255,.28);
+  font:700 10.5px/1.25 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  letter-spacing:.09em;
+  text-align:center;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
+  transition:opacity .22s ease, transform .22s ease;
+}
+#padToast.on{opacity:1; transform:translate(-50%, 0);}
+#padToast.off{border-color:rgba(255,110,95,.6); color:#ffd4ce; box-shadow:0 0 18px rgba(255,90,70,.24);}
+body.baixo #padToast{top:calc(env(safe-area-inset-top, 0px) + 50px);}
+

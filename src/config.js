@@ -195,6 +195,18 @@ export const VFX_CFG = {
     speedThreshold: 0.58,
     qScaleMin: 0.75,
   },
+  // Impacto e destruição no vácuo (v12): flash térmico rápido, poeira sem atrito e choque com atraso
+  impact: {
+    flashMinLife: 0.08,
+    flashMaxLife: 0.14,
+    flashMaxCount: 10,
+    dustMaxCount: 220,
+    dustMinLife: 0.90,
+    dustMaxLife: 1.40,
+    shockMaxCount: 6,
+    shockDelay: 0.048,
+    qScaleLow: 0.75,
+  },
 };
 
 // Parâmetros do mixer Web Audio mobile-safe (Fase 3)

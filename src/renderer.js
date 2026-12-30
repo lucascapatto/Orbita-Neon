@@ -79,17 +79,18 @@ const camera = new T.PerspectiveCamera(58, FRAME_W / FRAME_H, 0.1, 3000);
 camera.position.set(0, 26, 50);
 const topN = new T.Vector3(0, 1, 0), topUp = new T.Vector3(0, 0, 1), _topN = new T.Vector3();   // vista de cima da órbita
 
-scene.add(new T.AmbientLight(0x35466b, 1.15));
+// Iluminação espacial de alto contraste: ambiente baixo para sombras duras e recorte frio para silhueta limpa
+scene.add(new T.AmbientLight(0x283a5c, 0.55));
 const holeLight = new T.PointLight(0x5fe0ff, 3.0, 220, 1.6);
 scene.add(holeLight);
 const shipLight = new T.PointLight(0xcfe0ff, 2.5, 95, 1.0);
 scene.add(shipLight);
-const rimLight = new T.DirectionalLight(0x8fb8ff, 0.85);
-rimLight.position.set(18, 40, 26);
+const rimLight = new T.DirectionalLight(0x9ac4ff, 1.48);
+rimLight.position.set(22, 36, 30);
 scene.add(rimLight);
-// luzes de recorte: carmesim/âmbar por trás e ciano de lado
-const hazardRim = new T.DirectionalLight(0xffa650, 0.55); hazardRim.position.set(-30, -12, -28); scene.add(hazardRim);
-const allyRim = new T.DirectionalLight(0x35e6ff, 0.45); allyRim.position.set(-22, 14, 30); scene.add(allyRim);
+// Luzes de recorte: âmbar sutil oposto e ciano frio lateral para destacar silhuetas contra o espaço escuro
+const hazardRim = new T.DirectionalLight(0xffa650, 0.42); hazardRim.position.set(-30, -12, -28); scene.add(hazardRim);
+const allyRim = new T.DirectionalLight(0x35e6ff, 0.58); allyRim.position.set(-22, 14, 30); scene.add(allyRim);
 
 // IBL leve (executado uma única vez na inicialização): mapa equiretangular inspirado no céu/nebulosa e no disco de acreção
 (function buildIBL() {

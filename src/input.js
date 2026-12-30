@@ -624,25 +624,31 @@ function pollPad() {
   // Tiro contínuo: RT/R2 ou A/Cross
   pad.fire = playing && (bA === 1 || bRT === 1);
 
-  // Nitro / aceleração: LB/L1 ou X/Square
-  const nitroEdge = (bLB === 1 && !prev[4]) || (bX === 1 && !prev[2]);
-  if (nitroEdge && playing) toggleNitro();
-  const nitroHeld = bLB === 1 || bX === 1;
-  pad.up = (playing && nitroHeld && !ctx.state.nitroOn && (ctx.state.nitroLock || ctx.state.nitro < 0.10)) ? 1 : 0;
-  pad.down = 0;
+  // Bomba EMP: LB/L1 ou X/Square
+  const bombEdge = (bLB === 1 && !prev[4]) || (bX === 1 && !prev[2]);
+  if (bombEdge && playing) {
+    padBombGlowUntil = nowMs + 350;
+    haptic('bomb');
+    ctx.useBomb();
+  }
 
-  // Bomba EMP: RB/R1 ou B/Circle (em B também fecha painéis abertos)
-  const bombEdge = (bRB === 1 && !prev[5]) || (bB === 1 && !prev[1]);
+  // Nitro / aceleração: RB/R1 ou B/Circle (em B também fecha painéis abertos fora da partida)
+  const bClosedPanel = (bB === 1 && !prev[1]) && (
+    infoOpen ||
+    (mode === 'paused' && (cfgPanel.classList.contains('on') || helpPanel.classList.contains('on')))
+  );
   if (bB === 1 && !prev[1] && infoOpen) {
     ctx.openInfo(false);
   } else if (bB === 1 && !prev[1] && mode === 'paused' && (cfgPanel.classList.contains('on') || helpPanel.classList.contains('on'))) {
     setCfg(false);
     helpPanel.classList.remove('on');
-  } else if (bombEdge && playing) {
-    padBombGlowUntil = nowMs + 350;
-    haptic('bomb');
-    ctx.useBomb();
+  } else {
+    const nitroEdge = (bRB === 1 && !prev[5]) || (bB === 1 && !prev[1]);
+    if (nitroEdge && playing) toggleNitro();
   }
+  const nitroHeld = !bClosedPanel && (bRB === 1 || bB === 1);
+  pad.up = (playing && nitroHeld && !ctx.state.nitroOn && (ctx.state.nitroLock || ctx.state.nitro < 0.10)) ? 1 : 0;
+  pad.down = 0;
 
   // Trava de mira (Y/Triangle) e troca direta de alvo (R3)
   if (bY === 1 && !prev[3] && playing && ctx.toggleLock) ctx.toggleLock();
@@ -655,9 +661,11 @@ function pollPad() {
     ctx.fireMissile();
   }
 
-  // Modos auxiliares: Órbita (Select/Back) e Perseguição (L3)
-  if (bSelect === 1 && !prev[8] && playing && ctx.toggleOrbit) ctx.toggleOrbit();
-  if (bL3 === 1 && !prev[10] && playing && ctx.toggleChase) ctx.toggleChase();
+  // Modos auxiliares: Órbita (D-pad ↓ ou Select/Back) e Perseguição (D-pad ↑ ou L3)
+  const orbitEdge = (dDown === 1 && !prev[13]) || (bSelect === 1 && !prev[8]);
+  const chaseEdge = (dUp === 1 && !prev[12]) || (bL3 === 1 && !prev[10]);
+  if (orbitEdge && playing && ctx.toggleOrbit) ctx.toggleOrbit();
+  if (chaseEdge && playing && ctx.toggleChase) ctx.toggleChase();
 
   // Start/Menu: fecha manual, inicia/reinicia no menu ou pausa/retoma durante a partida
   if (bStart === 1 && !prev[9]) {
@@ -682,11 +690,11 @@ function pollPad() {
   } else {
     setCls(fireBtn, 'is-active', 'actFire', pad.fire);
     setCls(nitroBtn, 'is-active', 'actNitro', nitroHeld || !!ctx.state.nitroOn);
-    setCls(bombBtn, 'is-active', 'actBomb', (bRB === 1 || bB === 1) || nowMs < padBombGlowUntil);
+    setCls(bombBtn, 'is-active', 'actBomb', (bLB === 1 || bX === 1) || nowMs < padBombGlowUntil);
     setCls(missileBtn, 'is-active', 'actMissile', bLT === 1 || nowMs < padMissileGlowUntil);
     setCls(lockBtn, 'is-active', 'actLock', bY === 1 || bR3 === 1);
-    setCls(orbBtn, 'is-active', 'actOrb', bSelect === 1);
-    setCls(btn4Btn, 'is-active', 'actChase', bL3 === 1);
+    setCls(orbBtn, 'is-active', 'actOrb', bSelect === 1 || dDown === 1);
+    setCls(btn4Btn, 'is-active', 'actChase', bL3 === 1 || dUp === 1);
     const stickActive = pad.rx !== 0 || pad.ry !== 0;
     const crossActive = pad.ax !== 0 || pad.ay !== 0 || pad.up > 0;
     setCls(stick, 'is-active', 'actStick', stickActive);

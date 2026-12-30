@@ -129,13 +129,31 @@ function addShake(amount, fromPos) {
     }
   }
 }
-// Vetor fixo para panning estéreo posicional (zero alocações por evento sonoro)
-const _panV = new T.Vector3();
+// Vetores fixos para áudio espacial 360° (panning estéreo + distância ao casco, zero alocações)
+const _panV = new T.Vector3(), _panRight = new T.Vector3(), _panRel = new T.Vector3();
+const _spatialOut = { pan: 0, dist: 0, normDist: 0 };
+function spatialFromWorld(worldPos, out) {
+  const res = out || _spatialOut;
+  if (!worldPos || !ctx.camera || typeof worldPos.x !== 'number') {
+    res.pan = 0; res.dist = 0; res.normDist = 0;
+    return res;
+  }
+  const refPos = ctx.ship ? ctx.ship.position : ctx.camera.position;
+  _panRel.copy(worldPos).sub(refPos);
+  const dist = _panRel.length();
+  let pan = 0;
+  if (dist > 1e-4) {
+    _panRight.set(1, 0, 0).applyQuaternion(ctx.camera.quaternion);
+    pan = clamp((_panRel.dot(_panRight) / dist) * AUDIO_CFG.maxPan, -AUDIO_CFG.maxPan, AUDIO_CFG.maxPan);
+  }
+  const vac = AUDIO_CFG.vacuum;
+  res.pan = pan;
+  res.dist = dist;
+  res.normDist = clamp((dist - vac.nearDist) / Math.max(1e-3, vac.farDist - vac.nearDist), 0, 1);
+  return res;
+}
 function panFromWorld(worldPos) {
-  if (!worldPos || !ctx.camera || typeof worldPos.x !== 'number') return 0;
-  _panV.copy(worldPos).project(ctx.camera);
-  if (_panV.z > 1) return 0;
-  return clamp(_panV.x * AUDIO_CFG.maxPan, -AUDIO_CFG.maxPan, AUDIO_CFG.maxPan);
+  return spatialFromWorld(worldPos, _spatialOut).pan;
 }
 try { state.best = parseInt(localStorage.getItem('horizonte_best') || '0', 10) || 0; } catch (e) { state.best = 0; }
 const SHELL_R = 7.5;                                         // raio da casca (unidades de jogo, antes da escala de tela)
@@ -1835,6 +1853,7 @@ function update(dt) {
     objSizeF,
     openInfo,
     panFromWorld,
+    spatialFromWorld,
     resetBossAI,
     rnd,
     setCamMode,
@@ -2106,7 +2125,7 @@ requestAnimationFrame(() => requestAnimationFrame(() => curtainTo(0, 900)));
 window.__HORIZONTE__ = {
   ripple: ctx.ripple, gameOver,
   state, shipState, asteroids: ctx.asteroids, input: ctx.input, bullets: ctx.bullets, ship: ctx.ship, camera: ctx.camera, startGame, setMode,
-  spawnAsteroid: ctx.spawnAsteroid, addScore, addShake, triggerHitstop, panFromWorld, Sound, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
+  spawnAsteroid: ctx.spawnAsteroid, addScore, addShake, triggerHitstop, panFromWorld, spatialFromWorld, AUDIO_CFG, Sound, useBomb: ctx.useBomb, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
   emitParticle: ctx.emitParticle, emitVacuumDust: ctx.emitVacuumDust, spawnGrains: ctx.spawnGrains,
   spawnThermalFlash: ctx.spawnThermalFlash, spawnShockwave: ctx.spawnShockwave, getVfxCounts: ctx.getVfxCounts, removeAsteroid: ctx.removeAsteroid,
   get qScale() { return ctx.qScale; }, set qScale(v) { ctx.qScale = v; ctx.resize(); },

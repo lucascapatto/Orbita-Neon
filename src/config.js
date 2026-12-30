@@ -209,22 +209,34 @@ export const VFX_CFG = {
   },
 };
 
-// Parâmetros do mixer Web Audio mobile-safe (Fase 3)
+// Parâmetros do mixer Web Audio mobile-safe e modelo acústico híbrido vácuo/casco (Fase 3 / v14)
 export const AUDIO_CFG = {
-  maxVoices: 12,
+  maxVoices: 14,
   categoryLimits: {
     laser: 3,
-    boom: 2,
+    impact: 3,
+    boom: 3,
     hull: 2,
     missile: 2,
     emp: 1,
+    seismic: 1,
     thruster: 1,
     pickup: 2,
     beep: 2,
     ui: 2,
   },
+  cooldowns: {
+    impact: 0.032,
+    rockCollide: 0.075,
+    boom: 0.045,
+    seismic: 0.25,
+    missile: 0.06,
+  },
   masterGain: 0.55,
   sfxGain: 1.0,
+  cabinGain: 1.0,
+  worldGain: 1.0,
+  seismicGain: 1.0,
   droneBaseGain: 1.0,
   maxPan: 0.85,
   compressor: {
@@ -234,11 +246,28 @@ export const AUDIO_CFG = {
     attack: 0.003,
     release: 0.16,
   },
+  vacuum: {
+    nearDist: 3.2,        // proximidade direta / condução sólida pelo casco (u)
+    farDist: 34.0,        // distância de abafamento máximo no vácuo (u)
+    maxAudibleDist: 65.0, // corte acústico no vácuo profundo (economia de vozes/CPU)
+    cutoffNearHz: 4200,   // passa-baixa próximo ao casco
+    cutoffFarHz: 320,     // passa-baixa distante no vácuo
+    minDistGain: 0.14,    // ganho mínimo antes do corte
+    maxDelaySec: 0.105,   // micro-atraso realista do corpo grave em impactos muito distantes
+    minDurScale: 0.48,    // redução de duração em impactos distantes (mais secos)
+  },
+  seismic: {
+    empSilence: 0.24,     // micro-silêncio dramático (~0.24s) na Bomba EMP antes do subgrave
+    bossSilence: 0.28,    // micro-silêncio (~0.28s) na destruição do chefe
+    worldDepth: 0.06,     // profundidade do ducking nos sons externos
+    droneDepth: 0.08,     // profundidade do ducking no drone
+    releaseSec: 0.72,     // recuperação gradual após a onda de choque
+  },
   ducking: {
-    bigBoom: { depth: 0.28, hold: 0.16, release: 0.45 },
-    emp: { depth: 0.15, hold: 0.35, release: 0.70 },
-    shipHit: { depth: 0.32, hold: 0.14, release: 0.40 },
-    bossKill: { depth: 0.10, hold: 0.55, release: 0.90 },
+    bigBoom: { depth: 0.28, worldDepth: 0.72, hold: 0.16, release: 0.45 },
+    emp: { depth: 0.15, worldDepth: 0.06, hold: 0.35, release: 0.70 },
+    shipHit: { depth: 0.32, worldDepth: 0.55, hold: 0.14, release: 0.40 },
+    bossKill: { depth: 0.10, worldDepth: 0.05, hold: 0.55, release: 0.90 },
   },
 };
 

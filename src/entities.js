@@ -6,6 +6,7 @@ import {
   AST_MAX,
   AST_SHELLS,
   AST_TIERS,
+  AUDIO_CFG,
   BOLT_RATIO,
   BOMB_CD,
   BOMB_FX_T,
@@ -878,6 +879,34 @@ const _splitParent = {
 };
 const _brokenList = [];
 let fragSeq = 0;
+// Objeto scratch reutilizável para áudio espacial (zero alocações por impacto/explosão)
+const _sndSpatial = { pan: 0, dist: 0, normDist: 0 };
+const _sndOpt = {
+  pan: 0, dist: 0, massNorm: 1, speed: 8, rubble: false, rockCollide: false,
+  isEnemy: false, isBoss: false, isMissile: false, isHull: false, fromBomb: false,
+  preset: 'emp', intensity: 1,
+};
+function fillSpatialOpt(worldPos, massNorm, speed, flags) {
+  const sp = ctx.spatialFromWorld ? ctx.spatialFromWorld(worldPos, _sndSpatial) : _sndSpatial;
+  if (!ctx.spatialFromWorld) {
+    sp.pan = ctx.panFromWorld ? ctx.panFromWorld(worldPos) : 0;
+    sp.dist = 0;
+  }
+  _sndOpt.pan = sp.pan;
+  _sndOpt.dist = sp.dist;
+  _sndOpt.massNorm = massNorm !== undefined ? massNorm : 1;
+  _sndOpt.speed = speed !== undefined ? speed : 8;
+  _sndOpt.rubble = !!(flags && flags.rubble);
+  _sndOpt.rockCollide = !!(flags && flags.rockCollide);
+  _sndOpt.isEnemy = !!(flags && flags.isEnemy);
+  _sndOpt.isBoss = !!(flags && flags.isBoss);
+  _sndOpt.isMissile = !!(flags && flags.isMissile);
+  _sndOpt.isHull = !!(flags && flags.isHull);
+  _sndOpt.fromBomb = !!(flags && flags.fromBomb);
+  _sndOpt.preset = (flags && flags.preset) || 'emp';
+  _sndOpt.intensity = (flags && flags.intensity !== undefined) ? flags.intensity : 1;
+  return _sndOpt;
+}
 const _flashColCore = new T.Color(0xeafcff), _flashColCyan = new T.Color(0x4de6ff);
 
 // 1) Clarão térmico / vaporização de plasma (0.08s–0.14s, sem fogo/fumaça)
@@ -2532,12 +2561,11 @@ function hitBoss(dmg, hx, hy, hz) {
     ctx.triggerHitstop(VFX_CFG.hitstop.bossKill);
     ctx.state.kills++;
     ctx.addScore(25000);
-    Sound.bomb(ctx.panFromWorld(bossShip.position));
-    Sound.duck('bossKill');
+    Sound.seismic(fillSpatialOpt(bossShip.position, 5.0, 16, { isBoss: true, preset: 'bossKill', intensity: 1.25 }));
     if (ctx.haptic) ctx.haptic('bossKill');
     ctx.startVictoryDive();
   } else {
-    Sound.pickup(ctx.panFromWorld(bossShip.position));
+    Sound.pickup(fillSpatialOpt(bossShip.position, 1.5, 10, { isEnemy: true }));
   }
 }
 
@@ -2571,10 +2599,10 @@ function fireBossBullet(homing) {
   _v1.copy(b.pos);
   if (homing) {
     emitParticle(_v1.x, _v1.y, _v1.z, fwd.x * ctx.rnd(4, 8), fwd.y * ctx.rnd(4, 8), fwd.z * ctx.rnd(4, 8), ctx.rnd(0.16, 0.3), ctx.rnd(1.0, 1.8), 1.0, 0.62, 0.22, 0, 1.6);
-    Sound.missile(ctx.panFromWorld(_v1));
+    Sound.missile(fillSpatialOpt(_v1, 1.0, 10, { isEnemy: true }));
   } else {
     emitParticle(_v1.x, _v1.y, _v1.z, fwd.x * ctx.rnd(3, 7), fwd.y * ctx.rnd(3, 7), fwd.z * ctx.rnd(3, 7), ctx.rnd(0.1, 0.22), ctx.rnd(0.8, 1.6), 1.0, 0.25, 0.25, 0, 2);
-    Sound.shoot(true, ctx.panFromWorld(_v1));
+    Sound.shoot(true, fillSpatialOpt(_v1, 1.0, 10, { isEnemy: true }));
   }
 }
 
@@ -3040,7 +3068,7 @@ function updateMissiles(dt) {
         m.alive = false; m.target = null; m.obj.visible = false;
         for (let k = 0; k < 28; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-8, 8), ctx.rnd(-6, 9), ctx.rnd(-8, 8), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.25, 0.55), 0.25, 0.1, 2);
         hitBoss(25, p.x, p.y, p.z);
-        Sound.boom(true, ctx.panFromWorld(p));
+        Sound.boom(true, fillSpatialOpt(p, 3.0, 14, { isMissile: true, isBoss: true }));
         ctx.addShake(0.60, p);
         ctx.triggerHitstop(VFX_CFG.hitstop.bossMissile);
         continue;
@@ -3076,7 +3104,6 @@ function updateMissiles(dt) {
       }
       a.hp = Math.min(a.hp, 1);
       hitAsteroid(hit, p.x, p.y, p.z, m.vel.x, m.vel.y, m.vel.z, PHYSICS_CFG.missileImpulse / PHYSICS_CFG.laserImpulse);
-      Sound.boom(true, ctx.panFromWorld(a.mesh.position));
       ctx.addShake(0.45, a.mesh.position);
       continue;
     }
@@ -3114,7 +3141,7 @@ function useBomb() {
   const n = bombFila.length;
   ctx.state.flash = Math.max(ctx.state.flash, 0.16);      // clarão leve, para a casca aparecer
   spawnThermalFlash(ship.position, 2.8 * ctx.wscale(), 0.82);
-  spawnShockwave(ship.position, aimRange() * 0.95, 0.65, VFX_CFG.impact.shockDelay, 0.78);
+  spawnShockwave(ship.position, aimRange() * 0.95, 0.72, AUDIO_CFG.seismic.empSilence, 0.85);
   bombT0 = ctx.state.time;                           // solta a casca elétrica
   Sound.bomb();
   ctx.toast('BOMBA', n > 0 ? n + (n > 1 ? ' ASTEROIDES NA ÁREA' : ' ASTEROIDE NA ÁREA') : 'NENHUM ALVO PERTO');
@@ -3131,7 +3158,7 @@ function damageShip(dmg, fromPos) {
   ctx.addShake(1.0, fromPos);
   ctx.triggerHitstop(VFX_CFG.hitstop.shipHurt);
   ctx.state.combo = 0; ctx.state.comboT = 0;
-  Sound.hit(fromPos ? ctx.panFromWorld(fromPos) : 0);
+  Sound.hit(fillSpatialOpt(fromPos || ship.position, 2.0, 14, { isHull: true }));
   if (ctx.haptic) ctx.haptic('hit');
   // faíscas no casco
   for (let k = 0; k < 16; k++) {
@@ -3299,6 +3326,14 @@ function collideAsteroids() {              // quicam em 3D (massa pelo volume m 
           emitParticle(_ha.x, _ha.y, _ha.z, ctx.rnd(-4.5, 4.5), ctx.rnd(-4, 4.5), ctx.rnd(-4.5, 4.5),
             ctx.rnd(0.14, 0.38), ctx.rnd(0.45, 1.05), 0.72, 0.84, 0.94, 0.0, 0.14);
         }
+        if (ctx.state.mode === 'playing') {
+          const sp = ctx.spatialFromWorld ? ctx.spatialFromWorld(_ha, _sndSpatial) : _sndSpatial;
+          if (!ctx.spatialFromWorld || sp.dist < AUDIO_CFG.vacuum.maxAudibleDist) {
+            const rRef = Math.max(0.06, AST_TIERS.med.r * ctx.view.obj * ctx.wscale());
+            const rRef3 = rRef * rRef * rRef;
+            Sound.impact(fillSpatialOpt(_ha, Math.min(ma, mb) / rRef3, closing * 2.5, { rockCollide: true }));
+          }
+        }
       }
     }
   }
@@ -3396,7 +3431,13 @@ function hitAsteroid(j, hx, hy, hz, ivx, ivy, ivz, impulseMul) {
     const gain = Math.round(T0.score * (1 + ctx.state.combo * 0.12));
     ctx.state.kills++;
     ctx.addScore(gain);
-    if (!bombing || ctx.state.time - bombSom > 0.12) { Sound.boom(T0 === AST_TIERS.big, ctx.panFromWorld(a.mesh.position)); if (bombing) bombSom = ctx.state.time; }
+    if (!bombing || ctx.state.time - bombSom > 0.12) {
+      Sound.boom(
+        T0 === AST_TIERS.big || impScale > 1.5,
+        fillSpatialOpt(a.mesh.position, mNorm, Math.max(6, dv * 6), { isMissile: impScale > 1.5, fromBomb: bombing })
+      );
+      if (bombing) bombSom = ctx.state.time;
+    }
     if (!bombing) {
       ctx.addShake((T0 === AST_TIERS.big ? 0.35 : 0.25) + a.radius * 0.12, a.mesh.position);   // a bomba não vibra a tela
       if (T0 === AST_TIERS.big) ctx.triggerHitstop(VFX_CFG.hitstop.bigAst);
@@ -3413,7 +3454,7 @@ function hitAsteroid(j, hx, hy, hz, ivx, ivy, ivz, impulseMul) {
       setAsteroidVel(a, _astVelA, spd, Rs);
     }
     if (tGain > 0) addAsteroidTorque(a, _impTorque, tGain);
-    Sound.pickup(ctx.panFromWorld(a.mesh.position));
+    Sound.impact(fillSpatialOpt(a.mesh.position, mNorm, Math.max(4, dv * 6), { rubble: a.tier === 'big' || a.maxHp >= 3 }));
     _hitDirBuf.set(hx, hy, hz);
     spawnThermalFlash(_hitDirBuf, Math.max(0.42, a.radius * 0.85), 0.68);
     _impBack.copy(hasImp ? _impUnit : a.dir).negate();

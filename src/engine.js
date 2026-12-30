@@ -27,6 +27,7 @@ import {
   HEAT_RESUME,
   HEAT_SHOT,
   HOLE_K,
+  HUD_CFG,
   INTRO_PHI0,
   INTRO_R0,
   INTRO_T,
@@ -1138,101 +1139,488 @@ function findTarget() {
   return best ? { a: best } : null;
 }
 
-/* ---------- mira em tela (HUD) ---------- */
-const aimCv = document.createElement('canvas');
-aimCv.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:5';
-document.body.appendChild(aimCv);
+/* ---------- mira e simbologia HUD (v15: Lead PIP, FPM e telemetria compacta) ---------- */
+let aimCv = document.getElementById('hudSym');
+if (!aimCv) {
+  aimCv = document.createElement('canvas');
+  aimCv.id = 'hudSym';
+  aimCv.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(aimCv);
+}
 const aimG = aimCv.getContext('2d');
-const _hudP = new T.Vector3(), _hudLead = new T.Vector3(), _hudVel = new T.Vector3(), _hudLast = new T.Vector3(), _hudTmp = new T.Vector3();
+let hudW = 0, hudH = 0, hudDpr = 1;
+const _safe = { top: 0, right: 0, bottom: 0, left: 0 };
+function refreshSafeInsets() {
+  try {
+    const cs = getComputedStyle(document.documentElement);
+    _safe.top = parseFloat(cs.getPropertyValue('--sat')) || 0;
+    _safe.right = parseFloat(cs.getPropertyValue('--sar')) || 0;
+    _safe.bottom = parseFloat(cs.getPropertyValue('--sab')) || 0;
+    _safe.left = parseFloat(cs.getPropertyValue('--sal')) || 0;
+  } catch (e) {
+    _safe.top = _safe.right = _safe.bottom = _safe.left = 0;
+  }
+}
+refreshSafeInsets();
+window.addEventListener('resize', refreshSafeInsets, { passive: true });
+window.addEventListener('orientationchange', refreshSafeInsets, { passive: true });
+
+// Vetores, pontos 2D, traços e caches pré-alocados (zero alocações por frame)
+const _hudP = new T.Vector3(), _hudCamP = new T.Vector3(), _hudLead = new T.Vector3();
+const _hudVel = new T.Vector3(), _hudRelPos = new T.Vector3(), _hudRelVel = new T.Vector3();
+const _hudTmp = new T.Vector3(), _hudFpmWorld = new T.Vector3();
+const _arrP = new T.Vector3(), _arrV = new T.Vector3(), _arrN = new T.Vector3();
+let _enemyArrowEl = null, _holeArrowEl = null;
+
+const _ptTgt = { x: 0, y: 0, ok: false, inView: false };
+const _ptPip = { x: 0, y: 0, ok: false, inView: false };
+const _ptGun = { x: 0, y: 0, ok: false, inView: false };
+const _ptFpm = { x: 0, y: 0, ok: false, inView: false };
+const _ptShip = { x: 0, y: 0, ok: false, inView: false };
+const _dashPip = [4, 4], _dashSensor = [2, 7], _dashLeadGuide = [5, 4], _dashEmpty = [];
+const _leadRes = { dist: 0, rangeRate: 0, tLead: 0, leadDist: 0, inRange: false, valid: false };
+let _lastDistInt = -1, _lastRateInt = 999999, _distStr = '', _rateStr = '';
 let aimObj = null, aimSpin = 0, aimDrawn = false;
+
+const _hudSymState = {
+  viewport: { w: 0, h: 0, dpr: 1 },
+  safeInsets: _safe,
+  fpm: { visible: false, x: 0, y: 0, speed: 0 },
+  target: {
+    active: false, locked: false, isBoss: false, x: 0, y: 0,
+    distUnits: 0, distMeters: 0, rangeRateUnits: 0, rangeRateMeters: 0,
+    distText: '', rateText: '', labelX: 0, labelY: 0,
+  },
+  pip: { visible: false, x: 0, y: 0, tLead: 0, inRange: false, onTarget: false },
+  gun: { x: 0, y: 0 },
+};
+
+function getTargetVelocity(t, out) {
+  if (!t) return out.set(0, 0, 0);
+  if (t.isBoss) {
+    const sp = Math.abs(bossState.vel || 0) * (bossState.alt || 1) * shellR() * slowF(ctx.bossShip.position);
+    return out.copy(bossState.head).multiplyScalar(sp);
+  }
+  return ctx.getAsteroidVel ? ctx.getAsteroidVel(t, out) : out.set(0, 0, 0);
+}
+
+// Solver quadrático exato de interceptação relativa: |r + v_rel * t|^2 = (v_b * t)^2
+function solveLeadIntercept(shipPos, shipVel, tgtPos, tgtVel, boltSpeed, maxReach, outLead) {
+  _hudRelPos.copy(tgtPos).sub(shipPos);
+  const dist = _hudRelPos.length();
+  _hudRelVel.copy(tgtVel).sub(shipVel);
+  const rangeRate = dist > 1e-4 ? (_hudRelPos.dot(_hudRelVel) / dist) : 0;
+  const vb = Math.max(0.5, boltSpeed);
+  const a = _hudRelVel.lengthSq() - vb * vb;
+  const b = _hudRelPos.dot(_hudRelVel);
+  const c = dist * dist;
+  let t = dist / vb;
+  let valid = true;
+  if (Math.abs(a) < 1e-5) {
+    if (b < -1e-5) t = -c / (2 * b);
+    else valid = false;
+  } else {
+    const disc = b * b - a * c;
+    if (disc >= 0) {
+      const sq = Math.sqrt(disc);
+      const t1 = (-b - sq) / a;
+      const t2 = (-b + sq) / a;
+      if (t1 > 0 && t2 > 0) t = Math.min(t1, t2);
+      else if (t1 > 0) t = t1;
+      else if (t2 > 0) t = t2;
+      else valid = false;
+    } else {
+      valid = false;
+    }
+  }
+  t = Number.isFinite(t) ? clamp(t, 0, HUD_CFG.pipMaxLeadTime) : 0;
+  outLead.copy(tgtPos).addScaledVector(_hudRelVel, t);
+  const leadDist = outLead.distanceTo(shipPos);
+  _leadRes.dist = Number.isFinite(dist) ? dist : 0;
+  _leadRes.rangeRate = Number.isFinite(rangeRate) ? rangeRate : 0;
+  _leadRes.tLead = t;
+  _leadRes.leadDist = Number.isFinite(leadDist) ? leadDist : 0;
+  _leadRes.valid = valid;
+  _leadRes.inRange = valid && _leadRes.leadDist <= maxReach;
+  return _leadRes;
+}
+
+// Projeção 3D→2D blindada contra pontos atrás da câmera e valores não finitos (zero NaN)
+function project3DTo2D(worldPos, out, W, H) {
+  if (!worldPos || !Number.isFinite(worldPos.x) || !Number.isFinite(worldPos.y) || !Number.isFinite(worldPos.z)) {
+    out.ok = false; out.inView = false; return out;
+  }
+  _hudCamP.copy(worldPos).applyMatrix4(ctx.camera.matrixWorldInverse);
+  if (!Number.isFinite(_hudCamP.z) || _hudCamP.z >= -0.05) {
+    out.ok = false; out.inView = false; return out;
+  }
+  _hudP.copy(worldPos).project(ctx.camera);
+  if (!Number.isFinite(_hudP.x) || !Number.isFinite(_hudP.y) || !Number.isFinite(_hudP.z) || _hudP.z > 1 || _hudP.z < -1) {
+    out.ok = false; out.inView = false; return out;
+  }
+  out.x = (_hudP.x + 1) * 0.5 * W;
+  out.y = (1 - _hudP.y) * 0.5 * H;
+  out.ok = Number.isFinite(out.x) && Number.isFinite(out.y);
+  out.inView = out.ok && out.x >= -36 && out.x <= W + 36 && out.y >= -36 && out.y <= H + 36;
+  return out;
+}
+
 function drawAim(dt, playing) {
-  const d = 1, W = window.innerWidth, H = window.innerHeight;
-  if (aimCv.width !== Math.round(W * d) || aimCv.height !== Math.round(H * d)) { aimCv.width = Math.round(W * d); aimCv.height = Math.round(H * d); }
+  if (!aimG) return;
+  const W = window.innerWidth || ctx.FRAME_W || 414;
+  const H = window.innerHeight || ctx.FRAME_H || 896;
+  const dpr = Math.min(HUD_CFG.maxDpr, window.devicePixelRatio || 1);
+  if (W !== hudW || H !== hudH || dpr !== hudDpr) {
+    hudW = W; hudH = H; hudDpr = dpr;
+    aimCv.width = Math.round(W * dpr);
+    aimCv.height = Math.round(H * dpr);
+  }
+  _hudSymState.viewport.w = W;
+  _hudSymState.viewport.h = H;
+  _hudSymState.viewport.dpr = dpr;
+
   const g = aimG;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (aimDrawn) { g.clearRect(0, 0, W, H); aimDrawn = false; }
-  if (!playing) { aimObj = null; return; }
-  if (shipState.lockT) {                       // marcação própria da trava: losango verde duplo
-    _hudP.copy(tgtObj(shipState.lockT).position).project(ctx.camera);
-    if (_hudP.z <= 1) {
-      const bx = ctx.canvas.getBoundingClientRect(), k = Math.min(bx.width, bx.height) / 400;
-      const x = bx.left + (_hudP.x + 1) / 2 * bx.width, y = bx.top + (1 - _hudP.y) / 2 * bx.height;
-      g.strokeStyle = '#5dff8a'; g.lineWidth = 2 * k;
-      for (const r of [22 * k]) { g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.stroke(); }
-      aimDrawn = true;
-    }
+
+  if (!playing) {
+    aimObj = null;
+    _hudSymState.fpm.visible = false;
+    _hudSymState.target.active = false;
+    _hudSymState.pip.visible = false;
+    return;
   }
-  const box = ctx.canvas.getBoundingClientRect(), u = Math.min(box.width, box.height) / 400;
+
   ctx.camera.updateMatrixWorld();
-  const scr = (p) => { _hudP.copy(p).project(ctx.camera); return _hudP.z > 1 ? null : [box.left + (_hudP.x + 1) / 2 * box.width, box.top + (1 - _hudP.y) / 2 * box.height]; };
-  if (shipState.lockT && state.sensors !== false) {          // sensores do piloto automático
-    const s = shipState, p = tgtObj(s.lockT).position;
-    const N = scr(ctx.ship.position), A = scr(p), M = scr(_lkAim);
-    if (N && A && M) {
-      const pisca = Math.floor(state.time * (s.lockFiring ? 10 : 3)) % 2 === 0;
-      const cor = s.lockFiring ? '#ff4d5e' : '#ffd24a';
-      const linha = (P, Q, c) => { g.strokeStyle = c; g.beginPath(); g.moveTo(P[0], P[1]); g.lineTo(Q[0], Q[1]); g.stroke(); };
-      const texto = (t, x, y, c) => { g.fillStyle = c; g.fillText(t, x, y); };
-      g.save(); g.lineWidth = 1.5 * u; g.font = '700 ' + 10 * u + 'px monospace'; g.textAlign = 'left';
-      g.setLineDash([2 * u, 7 * u]); g.lineDashOffset = -state.time * 30 * u;
-      linha(N, M, cor);                          // trajetória do tiro
-      g.setLineDash([5 * u, 4 * u]); linha(A, M, '#48d8ff');   // para onde o alvo vai
-      g.setLineDash([]);
-      g.strokeStyle = cor; g.beginPath(); g.arc(M[0], M[1], (7 + 22 * Math.min(1, s.lockErr)) * u, 0, 6.283); g.stroke();   // fecha ao alinhar
-      if (pisca) { g.fillStyle = cor; g.beginPath(); g.arc(M[0], M[1], 3.5 * u, 0, 6.283); g.fill(); }
-      texto(s.lockFiring ? 'FOGO' : 'ATIRAR AQUI', M[0] + 14 * u, M[1] - 8 * u, cor);
-      const dist = (p.distanceTo(s.pos) / shellR() * 100).toFixed(0);
-      texto('DIST ' + dist, (N[0] + A[0]) / 2 + 8 * u, (N[1] + A[1]) / 2, '#bff4ff');
-      texto('ERRO ' + Math.round(s.lockErr * 180 / Math.PI) + '°', M[0] + 14 * u, M[1] + 5 * u, '#bff4ff');
-      g.restore(); aimDrawn = true;
+  const isTouch = document.body.classList.contains('touch');
+  const isLow = document.body.classList.contains('baixo') || H < 500;
+  const padTop = _safe.top + (isLow ? 48 : 60);
+  const padBot = _safe.bottom + (isTouch ? (isLow ? 96 : 168) : 28);
+  const padL = _safe.left + 16;
+  const padR = _safe.right + 16;
+  const u = clamp(Math.min(W, H) / 400, 0.85, 1.35);
+
+  const Rs = shellR(), s = shipState, reach = BULLET_REACH * Rs;
+  const boltSpd = Math.max(0.5, ctx.boltW() * Rs);
+
+  // Prioridade: alvo travado (lockT) -> alvo mais alinhado/chefe à frente (findTarget)
+  let activeTarget = null;
+  let isLocked = false;
+  if (s.lockT && tgtAlive(s.lockT)) {
+    activeTarget = s.lockT;
+    isLocked = true;
+  } else {
+    const tg = findTarget();
+    const cand = tg && tg.a;
+    if (cand) {
+      const cObj = tgtObj(cand);
+      if (cand.isBoss || (cObj && cObj.position.distanceTo(ctx.ship.position) <= ctx.aimRange() * 1.45)) {
+        activeTarget = cand;
+      }
     }
   }
-  const Rs = shellR(), s = shipState, reach = BULLET_REACH * Rs;
-  const speed = ctx.boltW() * Rs + Math.max(0, s.velocity.dot(s.fwd));
-  const tg = findTarget(), a = tg && tg.a;
-  const aObj = a ? tgtObj(a) : null;
-  const near = aObj && aObj.position.distanceTo(ctx.ship.position) <= ctx.aimRange() ? a : null;
+  aimObj = activeTarget || null;
+
+  _ptTgt.ok = false; _ptTgt.inView = false;
+  _ptPip.ok = false; _ptPip.inView = false;
+  let lr = null;
+  if (activeTarget) {
+    const tgtPos = tgtObj(activeTarget).position;
+    getTargetVelocity(activeTarget, _hudVel);
+    lr = solveLeadIntercept(ctx.ship.position, s.velocity, tgtPos, _hudVel, boltSpd, reach, _hudLead);
+    project3DTo2D(tgtPos, _ptTgt, W, H);
+    project3DTo2D(_hudLead, _ptPip, W, H);
+    if (_ptPip.ok && !_ptPip.inView && _ptTgt.ok && _ptTgt.inView) {
+      _ptPip.x = clamp(_ptPip.x, padL + 14 * u, W - padR - 14 * u);
+      _ptPip.y = clamp(_ptPip.y, padTop + 14 * u, H - padBot - 14 * u);
+      _ptPip.inView = true;
+    }
+    _hudSymState.pip.tLead = lr.tLead;
+    _hudSymState.pip.inRange = lr.inRange;
+  } else {
+    _hudSymState.pip.tLead = 0;
+    _hudSymState.pip.inRange = false;
+  }
+
+  // Mira central fixa do nariz da nave (sempre mantida dentro da área útil)
+  const distGun = activeTarget ? clamp(lr.leadDist, 2.0, reach) : reach * 0.35;
+  _hudTmp.copy(ctx.ship.position).addScaledVector(s.fwd, distGun);
+  project3DTo2D(_hudTmp, _ptGun, W, H);
+  if (!_ptGun.ok) {
+    for (let k = 0.6; !_ptGun.ok && k > 0.05; k *= 0.5) {
+      _hudTmp.copy(ctx.ship.position).addScaledVector(s.fwd, distGun * k);
+      project3DTo2D(_hudTmp, _ptGun, W, H);
+    }
+  }
+  if (!_ptGun.ok) { _ptGun.x = W * 0.5; _ptGun.y = H * 0.5; _ptGun.ok = true; _ptGun.inView = true; }
+  _ptGun.x = clamp(_ptGun.x, padL + 22 * u, W - padR - 22 * u);
+  _ptGun.y = clamp(_ptGun.y, padTop + 22 * u, H - padBot - 22 * u);
+  _hudSymState.gun.x = _ptGun.x;
+  _hudSymState.gun.y = _ptGun.y;
+
+  const onTarget = !!(
+    activeTarget && _ptPip.ok && _ptPip.inView && lr.inRange &&
+    Math.hypot(_ptGun.x - _ptPip.x, _ptGun.y - _ptPip.y) <= HUD_CFG.pipAlignPx * u
+  );
+  aimSpin += dt * (onTarget ? 4.0 : 1.0);
   aimDrawn = true;
-  let dist = reach * 0.3, far = false, lead = null, tp = null;
-  if (near) {
-    const p = aObj.position;
-    if (aimObj !== a) { aimObj = a; _hudVel.set(0, 0, 0); }
-    else if (dt > 0) { _hudTmp.copy(p).sub(_hudLast).divideScalar(dt); _hudVel.lerp(_hudTmp, 1 - Math.exp(-6 * dt)); }
-    _hudLast.copy(p);
-    let t = p.distanceTo(ctx.ship.position) / Math.max(1e-3, speed);
-    for (let i = 0; i < 2; i++) { _hudLead.copy(p).addScaledVector(_hudVel, t); t = _hudLead.distanceTo(ctx.ship.position) / Math.max(1e-3, speed); }
-    const L = _hudLead.distanceTo(ctx.ship.position);
-    far = L > reach; dist = Math.min(L, reach);
-    tp = scr(p); lead = scr(_hudLead);
-  } else aimObj = null;
-  const at = (k) => scr(_hudTmp.copy(ctx.ship.position).addScaledVector(s.fwd, k));
-  let gun = at(dist);
-  for (let k = 0.6; !gun && k > 0.05; k *= 0.5) gun = at(dist * k);
-  const hit = !!(gun && lead && !far && Math.hypot(gun[0] - lead[0], gun[1] - lead[1]) < 20 * u);
-  const col = hit ? '#ffb347' : '#62e6ff';
-  aimSpin += dt * (hit ? 4 : 1);
-  g.lineWidth = 2 * u; 
-  // alvo: cantoneiras
-  if (tp) {
-    const r = 22 * u; g.strokeStyle = far ? '#8a93ad' : '#ff5a6a';
-    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([x, y]) => { g.beginPath(); g.moveTo(tp[0] + x * r, tp[1] + y * r * 0.45); g.lineTo(tp[0] + x * r, tp[1] + y * r); g.lineTo(tp[0] + x * r * 0.45, tp[1] + y * r); g.stroke(); });
+
+  // ---------- 1) Vetor de Trajetória / Velocidade (FPM / Velocity Vector) ----------
+  const speedLin = s.velocity.length();
+  _hudSymState.fpm.visible = false;
+  _hudSymState.fpm.speed = Number.isFinite(speedLin) ? speedLin : 0;
+  if (Number.isFinite(speedLin) && speedLin >= HUD_CFG.fpmMinSpeed) {
+    _hudFpmWorld.copy(ctx.ship.position).addScaledVector(s.velocity, HUD_CFG.fpmProjDist / speedLin);
+    project3DTo2D(_hudFpmWorld, _ptFpm, W, H);
+    if (
+      _ptFpm.ok && _ptFpm.inView &&
+      _ptFpm.x >= padL && _ptFpm.x <= W - padR &&
+      _ptFpm.y >= padTop && _ptFpm.y <= H - padBot
+    ) {
+      const sepFpm = Math.hypot(_ptFpm.x - _ptGun.x, _ptFpm.y - _ptGun.y);
+      g.save();
+      if (sepFpm > 16 * u) {
+        g.strokeStyle = 'rgba(90, 225, 255, 0.22)';
+        g.lineWidth = 1.0 * u;
+        g.beginPath();
+        g.moveTo(_ptGun.x, _ptGun.y);
+        g.lineTo(_ptFpm.x, _ptFpm.y);
+        g.stroke();
+      }
+      const fr = 7.2 * u;
+      g.strokeStyle = 'rgba(110, 240, 255, 0.86)';
+      g.lineWidth = 1.6 * u;
+      g.beginPath();
+      g.arc(_ptFpm.x, _ptFpm.y, fr, 0, Math.PI * 2);
+      g.stroke();
+      // Três hastes curtas minimalistas (esquerda, direita e superior) estilo HUD de caça
+      g.beginPath();
+      g.moveTo(_ptFpm.x - fr, _ptFpm.y);
+      g.lineTo(_ptFpm.x - fr - 6.8 * u, _ptFpm.y);
+      g.moveTo(_ptFpm.x + fr, _ptFpm.y);
+      g.lineTo(_ptFpm.x + fr + 6.8 * u, _ptFpm.y);
+      g.moveTo(_ptFpm.x, _ptFpm.y - fr);
+      g.lineTo(_ptFpm.x, _ptFpm.y - fr - 5.2 * u);
+      g.stroke();
+      g.restore();
+
+      _hudSymState.fpm.visible = true;
+      _hudSymState.fpm.x = _ptFpm.x;
+      _hudSymState.fpm.y = _ptFpm.y;
+    }
   }
-  // losango: ponto para onde levar a mira
-  if (lead) {
-    const r = 9 * u; g.strokeStyle = far ? '#8a93ad' : '#ffb347';
-    g.beginPath(); g.moveTo(lead[0], lead[1] - r); g.lineTo(lead[0] + r, lead[1]); g.lineTo(lead[0], lead[1] + r); g.lineTo(lead[0] - r, lead[1]); g.closePath(); g.stroke();
+
+  // ---------- 2) Alvo, linha tracejada e Lead PIP preditivo ----------
+  _hudSymState.target.active = false;
+  _hudSymState.pip.visible = false;
+  if (activeTarget) {
+    const rTgt = (isLocked ? 21 : 19) * u;
+    const pipCol = onTarget ? '#5dff8a' : (lr.inRange ? '#48d8ff' : '#8a93ad');
+    const tgtCol = isLocked
+      ? (activeTarget.isBoss ? '#ff4d5e' : '#5dff8a')
+      : (lr.inRange ? '#ff5a6a' : '#8a93ad');
+
+    // Sensores extras do piloto automático (sem duplicar círculo do PIP)
+    if (isLocked && state.sensors !== false && _ptPip.ok && _ptPip.inView) {
+      project3DTo2D(ctx.ship.position, _ptShip, W, H);
+      if (_ptShip.ok) {
+        const sCol = s.lockFiring ? '#ff4d5e' : '#ffd24a';
+        g.save();
+        g.strokeStyle = sCol;
+        g.lineWidth = 1.3 * u;
+        _dashSensor[0] = 2 * u; _dashSensor[1] = 7 * u;
+        g.setLineDash(_dashSensor);
+        g.lineDashOffset = -state.time * 30 * u;
+        g.beginPath();
+        g.moveTo(_ptShip.x, _ptShip.y);
+        g.lineTo(_ptPip.x, _ptPip.y);
+        g.stroke();
+        g.setLineDash(_dashEmpty);
+        if (s.lockFiring) {
+          g.font = '700 ' + (9.5 * u).toFixed(1) + 'px ui-monospace,SFMono-Regular,Menlo,monospace';
+          g.fillStyle = sCol;
+          g.textAlign = 'center';
+          g.fillText('FOGO', _ptPip.x, _ptPip.y - 14 * u);
+        }
+        g.restore();
+      }
+    }
+
+    // Retículo do alvo (losango se travado + cantoneiras limpas sem alocar arrays)
+    if (_ptTgt.ok && _ptTgt.inView) {
+      g.save();
+      g.strokeStyle = tgtCol;
+      g.lineWidth = 1.8 * u;
+      if (isLocked) {
+        g.beginPath();
+        g.moveTo(_ptTgt.x, _ptTgt.y - rTgt);
+        g.lineTo(_ptTgt.x + rTgt, _ptTgt.y);
+        g.lineTo(_ptTgt.x, _ptTgt.y + rTgt);
+        g.lineTo(_ptTgt.x - rTgt, _ptTgt.y);
+        g.closePath();
+        g.stroke();
+      }
+      const br = isLocked ? rTgt * 1.18 : rTgt;
+      const arm = br * 0.48;
+      g.beginPath();
+      // Canto sup-esq
+      g.moveTo(_ptTgt.x - br, _ptTgt.y - arm); g.lineTo(_ptTgt.x - br, _ptTgt.y - br); g.lineTo(_ptTgt.x - arm, _ptTgt.y - br);
+      // Canto sup-dir
+      g.moveTo(_ptTgt.x + br, _ptTgt.y - arm); g.lineTo(_ptTgt.x + br, _ptTgt.y - br); g.lineTo(_ptTgt.x + arm, _ptTgt.y - br);
+      // Canto inf-dir
+      g.moveTo(_ptTgt.x + br, _ptTgt.y + arm); g.lineTo(_ptTgt.x + br, _ptTgt.y + br); g.lineTo(_ptTgt.x + arm, _ptTgt.y + br);
+      // Canto inf-esq
+      g.moveTo(_ptTgt.x - br, _ptTgt.y + arm); g.lineTo(_ptTgt.x - br, _ptTgt.y + br); g.lineTo(_ptTgt.x - arm, _ptTgt.y + br);
+      g.stroke();
+      g.restore();
+    }
+
+    // Linha tracejada ligando alvo → Lead PIP
+    if (_ptTgt.ok && _ptTgt.inView && _ptPip.ok && _ptPip.inView) {
+      const segLen = Math.hypot(_ptPip.x - _ptTgt.x, _ptPip.y - _ptTgt.y);
+      if (segLen > 6 * u) {
+        g.save();
+        g.strokeStyle = onTarget ? 'rgba(93, 255, 138, 0.82)' : 'rgba(72, 216, 255, 0.55)';
+        g.lineWidth = 1.2 * u;
+        _dashLeadGuide[0] = 4 * u; _dashLeadGuide[1] = 4 * u;
+        g.setLineDash(_dashLeadGuide);
+        g.beginPath();
+        g.moveTo(_ptTgt.x, _ptTgt.y);
+        g.lineTo(_ptPip.x, _ptPip.y);
+        g.stroke();
+        g.setLineDash(_dashEmpty);
+        g.restore();
+      }
+    }
+
+    // Marcador Lead PIP (círculo tracejado + ponto central + destaque quando alinhado)
+    if (_ptPip.ok && _ptPip.inView) {
+      const pr = 8.5 * u;
+      g.save();
+      g.strokeStyle = pipCol;
+      g.lineWidth = (onTarget ? 2.0 : 1.6) * u;
+      _dashPip[0] = 4 * u; _dashPip[1] = 4 * u;
+      g.setLineDash(_dashPip);
+      g.beginPath();
+      g.arc(_ptPip.x, _ptPip.y, pr, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash(_dashEmpty);
+
+      if (onTarget) {
+        // Anel interno fino e 4 micro-ticks diagonais indicando solução de tiro pronta
+        g.beginPath();
+        g.arc(_ptPip.x, _ptPip.y, pr * 0.52, 0, Math.PI * 2);
+        const tk0 = pr + 1.5 * u, tk1 = pr + 5.0 * u;
+        g.moveTo(_ptPip.x + tk0 * 0.707, _ptPip.y + tk0 * 0.707); g.lineTo(_ptPip.x + tk1 * 0.707, _ptPip.y + tk1 * 0.707);
+        g.moveTo(_ptPip.x - tk0 * 0.707, _ptPip.y + tk0 * 0.707); g.lineTo(_ptPip.x - tk1 * 0.707, _ptPip.y + tk1 * 0.707);
+        g.moveTo(_ptPip.x + tk0 * 0.707, _ptPip.y - tk0 * 0.707); g.lineTo(_ptPip.x + tk1 * 0.707, _ptPip.y - tk1 * 0.707);
+        g.moveTo(_ptPip.x - tk0 * 0.707, _ptPip.y - tk0 * 0.707); g.lineTo(_ptPip.x - tk1 * 0.707, _ptPip.y - tk1 * 0.707);
+        g.stroke();
+      }
+      g.fillStyle = pipCol;
+      g.beginPath();
+      g.arc(_ptPip.x, _ptPip.y, 1.8 * u, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+
+      _hudSymState.pip.visible = true;
+      _hudSymState.pip.x = _ptPip.x;
+      _hudSymState.pip.y = _ptPip.y;
+      _hudSymState.pip.tLead = lr.tLead;
+      _hudSymState.pip.inRange = lr.inRange;
+      _hudSymState.pip.onTarget = onTarget;
+    }
+
+    // ---------- 3) Telemetria compacta do alvo (Distância e Range Rate) ----------
+    if (_ptTgt.ok && _ptTgt.inView) {
+      const distMeters = lr.dist * HUD_CFG.metersPerUnit;
+      const distInt = Math.round(distMeters);
+      const rateMeters = lr.rangeRate * HUD_CFG.metersPerUnit;
+      const rateInt = Math.round(rateMeters);
+      if (distInt !== _lastDistInt) {
+        _lastDistInt = distInt;
+        _distStr = distInt < 1000 ? (distInt + 'm') : ((distMeters / 1000).toFixed(1) + 'km');
+      }
+      if (rateInt !== _lastRateInt) {
+        _lastRateInt = rateInt;
+        _rateStr = rateInt > 0 ? ('+' + rateInt + ' m/s') : (rateInt + ' m/s');
+      }
+
+      const boxW = 64 * u;
+      let tx = _ptTgt.x + rTgt + 8 * u;
+      let alignLeft = true;
+      if (tx + boxW > W - padR) {
+        tx = _ptTgt.x - rTgt - 8 * u;
+        alignLeft = false;
+      }
+      let ty = clamp(_ptTgt.y - 2 * u, padTop + 12 * u, H - padBot - 18 * u);
+      const cxLabel = alignLeft ? tx + boxW * 0.5 : tx - boxW * 0.5;
+      // Evita qualquer sobreposição sobre o centro da mira fixa do nariz
+      if (Math.hypot(cxLabel - _ptGun.x, ty - _ptGun.y) < 34 * u) {
+        const upY = _ptGun.y - 38 * u;
+        const dnY = _ptGun.y + 38 * u;
+        ty = upY >= padTop + 12 * u ? upY : Math.min(H - padBot - 18 * u, dnY);
+      }
+
+      const rateCol = (rateMeters < -75 && distMeters < 320)
+        ? '#ff7d6b'
+        : (rateMeters <= 0 ? '#6bf7b8' : '#9cc8e8');
+
+      g.save();
+      g.font = '700 ' + (10 * u).toFixed(1) + 'px ui-monospace,SFMono-Regular,Menlo,monospace';
+      g.textAlign = alignLeft ? 'left' : 'right';
+      g.textBaseline = 'middle';
+      g.shadowColor = 'rgba(2, 6, 18, 0.88)';
+      g.shadowBlur = 4;
+      g.fillStyle = '#d8f6ff';
+      g.fillText(_distStr, tx, ty - 5.5 * u);
+      g.fillStyle = rateCol;
+      g.fillText(_rateStr, tx, ty + 6.0 * u);
+      g.restore();
+
+      _hudSymState.target.active = true;
+      _hudSymState.target.locked = isLocked;
+      _hudSymState.target.isBoss = !!activeTarget.isBoss;
+      _hudSymState.target.x = _ptTgt.x;
+      _hudSymState.target.y = _ptTgt.y;
+      _hudSymState.target.distUnits = lr.dist;
+      _hudSymState.target.distMeters = distMeters;
+      _hudSymState.target.rangeRateUnits = lr.rangeRate;
+      _hudSymState.target.rangeRateMeters = rateMeters;
+      _hudSymState.target.distText = _distStr;
+      _hudSymState.target.rateText = _rateStr;
+      _hudSymState.target.labelX = tx;
+      _hudSymState.target.labelY = ty;
+    }
   }
-  // mira da nave: anel girando (sempre presa dentro do quadro)
-  if (!gun) gun = [box.left + box.width / 2, box.top + box.height / 2];
-  gun = [clamp(gun[0], box.left + 24 * u, box.right - 24 * u), clamp(gun[1], box.top + 24 * u, box.bottom - 34 * u)];
-  if (gun) {
-    const r = 17 * u; g.strokeStyle = col;
-    for (let i = 0; i < 4; i++) { const b = aimSpin + i * Math.PI / 2; g.beginPath(); g.arc(gun[0], gun[1], r, b, b + 1.0); g.stroke(); }
-    g.beginPath(); g.arc(gun[0], gun[1], 2.5 * u, 0, 7); g.stroke();
-    g.font = '700 ' + 10 * u + 'px ui-monospace, monospace'; g.textAlign = 'center'; g.fillStyle = col;
-    if (hit) g.fillText('NA MIRA', gun[0], gun[1] + r + 14 * u);
-    else if (far) g.fillText('LONGE', gun[0], gun[1] + r + 14 * u);
+
+  // ---------- 4) Mira central fixa do nariz da nave ----------
+  const gunCol = onTarget ? '#5dff8a' : (activeTarget && !lr.inRange ? '#8a93ad' : '#62e6ff');
+  const gr = 17 * u;
+  g.save();
+  g.strokeStyle = gunCol;
+  g.lineWidth = 2.0 * u;
+  for (let i = 0; i < 4; i++) {
+    const b = aimSpin + i * (Math.PI * 0.5);
+    g.beginPath();
+    g.arc(_ptGun.x, _ptGun.y, gr, b, b + 0.96);
+    g.stroke();
   }
-  
+  g.beginPath();
+  g.arc(_ptGun.x, _ptGun.y, 2.3 * u, 0, Math.PI * 2);
+  g.stroke();
+  if (onTarget) {
+    g.font = '700 ' + (9.5 * u).toFixed(1) + 'px ui-monospace,SFMono-Regular,Menlo,monospace';
+    g.textAlign = 'center';
+    g.fillStyle = gunCol;
+    g.fillText('NA MIRA', _ptGun.x, Math.min(H - padBot - 4 * u, _ptGun.y + gr + 13 * u));
+  } else if (activeTarget && !lr.inRange) {
+    g.font = '700 ' + (9.5 * u).toFixed(1) + 'px ui-monospace,SFMono-Regular,Menlo,monospace';
+    g.textAlign = 'center';
+    g.fillStyle = gunCol;
+    g.fillText('LONGE', _ptGun.x, Math.min(H - padBot - 4 * u, _ptGun.y + gr + 13 * u));
+  }
+  g.restore();
 }
 
 
@@ -1689,37 +2077,39 @@ function update(dt) {
   ctx.reticle.visible = false;
   drawAim(dt, playing);
 
-  // ---- sensor de direção do inimigo
+  // ---- sensor de direção do inimigo (zero alocações por frame)
   {
-    const el = document.getElementById('enemyArrow');
-    const show = state.sensors !== false && state.mode === 'playing' && bossState.active && ctx.bossShip.visible;
-    el.style.display = show ? 'block' : 'none';
+    const el = _enemyArrowEl || (_enemyArrowEl = document.getElementById('enemyArrow'));
+    const show = !!(el && state.sensors !== false && state.mode === 'playing' && bossState.active && ctx.bossShip.visible);
+    if (el) el.style.display = show ? 'block' : 'none';
     if (show) {
       ctx.camera.updateMatrixWorld();
-      const v = ctx.bossShip.position.clone().applyMatrix4(ctx.camera.matrixWorldInverse), front = v.z < 0;
-      const n = ctx.bossShip.position.clone().project(ctx.camera);
-      const seen = front && Math.abs(n.x) < 0.9 && Math.abs(n.y) < 0.85;
-      const W = ctx.FRAME_W, H = ctx.FRAME_H, a = Math.atan2(v.y, v.x), r = Math.min(W, H) * 0.34;
-      const x = seen ? (n.x + 1) * W / 2 : W / 2 + Math.cos(a) * r;
-      const y = seen ? (1 - n.y) * H / 2 : H / 2 - Math.sin(a) * r;
+      _arrV.copy(ctx.bossShip.position).applyMatrix4(ctx.camera.matrixWorldInverse);
+      _arrN.copy(ctx.bossShip.position).project(ctx.camera);
+      const seen = _arrV.z < 0 && Math.abs(_arrN.x) < 0.9 && Math.abs(_arrN.y) < 0.85;
+      const W = ctx.FRAME_W, H = ctx.FRAME_H, a = Math.atan2(_arrV.y, _arrV.x), r = Math.min(W, H) * 0.34;
+      const x = seen ? (_arrN.x + 1) * W / 2 : W / 2 + Math.cos(a) * r;
+      const y = seen ? (1 - _arrN.y) * H / 2 : H / 2 - Math.sin(a) * r;
       el.classList.toggle('on', seen);
       el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
       el.firstElementChild.style.transform = seen ? 'none' : 'rotate(' + (-a) + 'rad)';
     }
   }
 
-  // ---- sensor do buraco negro: aponta sempre para ele
+  // ---- sensor do buraco negro: aponta sempre para ele (zero alocações por frame)
   {
-    const el = document.getElementById('holeArrow');
-    const show = state.mode === 'playing';
-    el.style.display = show ? 'block' : 'none';
+    const el = _holeArrowEl || (_holeArrowEl = document.getElementById('holeArrow'));
+    const show = !!(el && state.mode === 'playing');
+    if (el) el.style.display = show ? 'block' : 'none';
     if (show) {
       ctx.camera.updateMatrixWorld();
-      const p = ctx.bh.getWorldPosition(new T.Vector3()), v = p.clone().applyMatrix4(ctx.camera.matrixWorldInverse), n = p.clone().project(ctx.camera);
-      const seen = v.z < 0 && Math.abs(n.x) < 0.9 && Math.abs(n.y) < 0.85;
-      const W = ctx.FRAME_W, H = ctx.FRAME_H, a = Math.atan2(v.y, v.x), r = Math.min(W, H) * 0.42;
-      const x = seen ? (n.x + 1) * W / 2 : W / 2 + Math.cos(a) * r;
-      const y = seen ? (1 - n.y) * H / 2 : H / 2 - Math.sin(a) * r;
+      ctx.bh.getWorldPosition(_arrP);
+      _arrV.copy(_arrP).applyMatrix4(ctx.camera.matrixWorldInverse);
+      _arrN.copy(_arrP).project(ctx.camera);
+      const seen = _arrV.z < 0 && Math.abs(_arrN.x) < 0.9 && Math.abs(_arrN.y) < 0.85;
+      const W = ctx.FRAME_W, H = ctx.FRAME_H, a = Math.atan2(_arrV.y, _arrV.x), r = Math.min(W, H) * 0.42;
+      const x = seen ? (_arrN.x + 1) * W / 2 : W / 2 + Math.cos(a) * r;
+      const y = seen ? (1 - _arrN.y) * H / 2 : H / 2 - Math.sin(a) * r;
       el.classList.toggle('on', seen);
       el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
       el.firstElementChild.style.transform = seen ? 'none' : 'rotate(' + (-a) + 'rad)';
@@ -2125,7 +2515,7 @@ requestAnimationFrame(() => requestAnimationFrame(() => curtainTo(0, 900)));
 window.__HORIZONTE__ = {
   ripple: ctx.ripple, gameOver,
   state, shipState, asteroids: ctx.asteroids, input: ctx.input, bullets: ctx.bullets, ship: ctx.ship, camera: ctx.camera, startGame, setMode,
-  spawnAsteroid: ctx.spawnAsteroid, addScore, addShake, triggerHitstop, panFromWorld, spatialFromWorld, AUDIO_CFG, Sound, useBomb: ctx.useBomb, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
+  spawnAsteroid: ctx.spawnAsteroid, addScore, addShake, triggerHitstop, panFromWorld, spatialFromWorld, AUDIO_CFG, HUD_CFG, getHudSymbology: () => _hudSymState, drawAim, Sound, useBomb: ctx.useBomb, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
   emitParticle: ctx.emitParticle, emitVacuumDust: ctx.emitVacuumDust, spawnGrains: ctx.spawnGrains,
   spawnThermalFlash: ctx.spawnThermalFlash, spawnShockwave: ctx.spawnShockwave, getVfxCounts: ctx.getVfxCounts, removeAsteroid: ctx.removeAsteroid,
   get qScale() { return ctx.qScale; }, set qScale(v) { ctx.qScale = v; ctx.resize(); },

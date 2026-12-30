@@ -303,3 +303,14 @@ export const PHYSICS_CFG = {
   rubbleDustLow: 3,        // poeira mineral quando qScale <= 0.75
 };
 
+// Parâmetros de simbologia HUD de caça / combate espacial (v15: Lead PIP, FPM e telemetria)
+export const HUD_CFG = {
+  metersPerUnit: 25,       // escala tática próxima ao retículo (1 u = 25 m -> faixas legíveis de 50–900 m e ±10–120 m/s)
+  pipAlignPx: 20,          // tolerância de alinhamento (em unidades u) para solução de tiro pronta
+  pipMaxLeadTime: 3.2,     // limite de tempo de voo previsto (s) para evitar projeções ao infinito
+  fpmMinSpeed: 0.28,       // velocidade linear mínima (u/s) para exibir o FPM / Velocity Vector
+  fpmProjDist: 16.0,       // distância frontal para projetar o vetor velocidade real da nave (u)
+  maxDpr: 2,               // teto de pixel ratio do canvas HUD 2D para linhas nítidas no mobile
+};
+
+

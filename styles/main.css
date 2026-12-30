@@ -2,6 +2,8 @@
     --ink:#eaf2ff; --dim:#8d9bb5; --line:rgba(140,170,220,.22);
     --hot:#ff6a2a; --hot2:#ffc36b; --cool:#35e6ff;
     --panel:rgba(8,12,22,.62);
+    --sat:env(safe-area-inset-top, 0px); --sar:env(safe-area-inset-right, 0px);
+    --sab:env(safe-area-inset-bottom, 0px); --sal:env(safe-area-inset-left, 0px);
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
   html,body{position:fixed; inset:0; width:100%; height:100%; margin:0; padding:0; max-width:none; max-height:none; aspect-ratio:auto; transform:none;
@@ -10,6 +12,8 @@
     -webkit-font-smoothing:antialiased; user-select:none; -webkit-text-size-adjust:100%; text-size-adjust:100%;}
   #game{position:fixed; inset:0; width:100%; height:100%; margin:0; padding:0; max-width:none; max-height:none; aspect-ratio:auto; transform:none;
     display:block; touch-action:none; cursor:crosshair;}
+  /* ---------- v15: simbologia HUD 2D (Lead PIP, FPM e telemetria de alvo) ---------- */
+  #hudSym{position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:5; display:block;}
   .layer{position:fixed; inset:0; pointer-events:none;}
   .hidden{display:none !important;}
   /* cortina de esmaecimento entre a tela inicial, a partida e o resultado */

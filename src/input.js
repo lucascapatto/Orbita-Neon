@@ -75,6 +75,27 @@ const stick = document.getElementById('stick');
 const stickKnob = document.getElementById('stickKnob');
 const bombBtn = document.getElementById('bombBtn');
 const missileBtn = document.getElementById('missileBtn');
+const fireBtn = document.getElementById('fireBtn');
+const nitroBtn = document.getElementById('nitroBtn');
+const orbBtn = document.getElementById('orbBtn');
+const lockBtn = document.getElementById('lockBtn');
+const btn4Btn = document.getElementById('btn4Btn');
+const infoOverlayEl = document.getElementById('info');
+// Estado visual cacheado para atualizar classes apenas quando mudarem (zero churn no DOM)
+const _vis = {
+  apFire: false, apNitro: false, apBomb: false, apMissile: false, apLock: false, apChase: false, apKnob: false,
+  actFire: false, actNitro: false, actBomb: false, actMissile: false, actLock: false, actOrb: false, actChase: false,
+  actStick: false, actCross: false,
+  padStickMoved: false, padStickX: 999, padStickY: 999,
+};
+let padBombGlowUntil = 0;
+let padMissileGlowUntil = 0;
+function setCls(el, cls, key, on) {
+  const b = !!on;
+  if (_vis[key] === b) return;
+  _vis[key] = b;
+  if (el) el.classList.toggle(cls, b);
+}
 let stickId = null;
 // suaviza o analógico: ignora tremidas no centro e responde devagar perto dele
 function soft(x, y) {
@@ -176,15 +197,24 @@ const _apV = new T.Vector3(), _apQ = new T.Quaternion();
 let apShown = false, apX = 0, apY = 0, apL = 0;
 function showAutopilot(dt, speedMax) {
   const s = ctx.shipState, on = ctx.state.mode === 'playing' && !!(s.lockT || s.orbit);
-  const fire = document.getElementById('fireBtn'), nitro = document.getElementById('nitroBtn');
   velFrac = ctx.clamp(s.vel / speedMax, 0, 1);
   if (crossY0 !== null) crossDraw(crossDedoX, crossDedoY);   // segurando: o botão é livre
-  else crossDraw(on && s.lockT ? apX : crossX, 1 - 2 * velFrac);   // solto: altura da potência
-  fire.classList.toggle('apx', on && !!s.lockT && !!s.lockFiring && !ctx.state.overheat);
-  nitro.classList.toggle('apx', on && !!ctx.state.nitroOn);
-  document.getElementById('bombBtn').classList.toggle('apx', on && ctx.state.time - (s.apBomba ?? -9) < 0.5);
-  document.getElementById('missileBtn').classList.toggle('apx', on && ctx.state.time - (s.apMissil ?? -9) < 0.5);
-  [stickKnob, crossKnob].forEach((el) => el.classList.toggle('apk', on));
+  else {
+    const cxDraw = (on && s.lockT) ? apX : (pad.ax !== 0 ? pad.ax : crossX);
+    const cyDraw = (!on && pad.ay !== 0) ? -pad.ay : (1 - 2 * velFrac);
+    crossDraw(cxDraw, cyDraw);                               // solto: altura da potência ou feedback do controle
+  }
+  setCls(fireBtn, 'apx', 'apFire', on && !!s.lockT && !!s.lockFiring && !ctx.state.overheat);
+  setCls(nitroBtn, 'apx', 'apNitro', on && !!ctx.state.nitroOn);
+  setCls(bombBtn, 'apx', 'apBomb', on && ctx.state.time - (s.apBomba ?? -9) < 0.5);
+  setCls(missileBtn, 'apx', 'apMissile', on && ctx.state.time - (s.apMissil ?? -9) < 0.5);
+  setCls(lockBtn, 'apx', 'apLock', on && !!s.attackOn && !!s.lockT);
+  setCls(btn4Btn, 'apx', 'apChase', on && !!s.chase && !!s.lockT);
+  if (_vis.apKnob !== on) {
+    _vis.apKnob = on;
+    stickKnob.classList.toggle('apk', on);
+    crossKnob.classList.toggle('apk', on);
+  }
   if (!on) {
     if (apShown) { apShown = false; apX = apY = 0; stickKnob.style.transform = 'translate(0,0)'; setLever(input.lever); }
     return;
@@ -251,7 +281,6 @@ function toggleNitro() {
   ctx.state.nitroArmed = true;
   haptic('nitro');
 }
-const nitroBtn = document.getElementById('nitroBtn');
 nitroBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); toggleNitro(); });
 // painel de teste do modo desenvolvedor (pontos, tempo, invocar inimigo, imunidade e asteroides)
 function refreshDevToggles() {
@@ -344,7 +373,6 @@ function setDevMode(on) {
 setDevMode(false);
 devBtn.addEventListener('click', () => { devBtn.blur(); haptic('ui'); setDevMode(!document.body.classList.contains('dev')); });
 missileBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); haptic('missile'); ctx.fireMissile(); });
-const fireBtn = document.getElementById('fireBtn');
 fireBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); haptic('fire'); input.fire = true; if (!ctx.state.overheat) input.burst = true; });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => fireBtn.addEventListener(ev, (e) => { e.preventDefault(); input.fire = false; }));
 const isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window);
@@ -483,11 +511,30 @@ window.addEventListener('gamepadconnected', (e) => {
   showPadToast('🎮 CONECTADO · ' + formatPadName(pad.id), false);
 });
 
+function clearPadActiveVisuals() {
+  setCls(fireBtn, 'is-active', 'actFire', false);
+  setCls(nitroBtn, 'is-active', 'actNitro', false);
+  setCls(bombBtn, 'is-active', 'actBomb', false);
+  setCls(missileBtn, 'is-active', 'actMissile', false);
+  setCls(lockBtn, 'is-active', 'actLock', false);
+  setCls(orbBtn, 'is-active', 'actOrb', false);
+  setCls(btn4Btn, 'is-active', 'actChase', false);
+  setCls(stick, 'is-active', 'actStick', false);
+  setCls(crossEl, 'is-active', 'actCross', false);
+  if (_vis.padStickMoved && stickId === null && !apShown) {
+    _vis.padStickMoved = false;
+    _vis.padStickX = 999;
+    _vis.padStickY = 999;
+    stickKnob.style.transform = 'translate(0,0)';
+  }
+}
+
 window.addEventListener('gamepaddisconnected', (e) => {
   const g = e && e.gamepad;
   const discIdx = g ? g.index : -1;
   if (discIdx === lastConnectedIndex || discIdx === preferredPadIndex) {
     zeroPadState();
+    clearPadActiveVisuals();
     pad.prev.fill(0);
     const other = findActiveGamepad(safeGetGamepads());
     if (other && other.index !== discIdx) {
@@ -520,6 +567,7 @@ function pollPad() {
       showPadToast('🎮 CONTROLE DESCONECTADO', true);
     }
     zeroPadState();
+    clearPadActiveVisuals();
     return;
   }
 
@@ -532,23 +580,27 @@ function pollPad() {
     showPadToast('🎮 CONECTADO · ' + formatPadName(pad.id), false);
   }
 
-  // Analógico esquerdo (eixos 0/1) + D-pad (botões 12..15): direção da nave (respeita invY em freeFlight/applyCamMode)
+  // Mapeamento original dos eixos:
+  // Analógico esquerdo (eixo 0): rolagem 360° (rx / roll)
+  // Analógico esquerdo (eixo 1): aceleração / freio (ay / throttle)
   radialStick(readAxis(g, 0), readAxis(g, 1), _ls);
+  pad.rx = _ls.x;
+  pad.ay = -_ls.y;
+
+  // Analógico direito (eixo 3): inclinação 360° invertida (ry / pitch, respeita invY em freeFlight/applyCamMode)
+  radialStick(readAxis(g, 2), readAxis(g, 3), _rs);
+  pad.ry = -_rs.y;
+
+  // D-pad (botões 14/15): leme / guinada (ax / yaw via -ctx.pad.ax)
   const dUp = readBtn(g, 12) > 0.5 ? 1 : 0;
   const dDown = readBtn(g, 13) > 0.5 ? 1 : 0;
   const dLeft = readBtn(g, 14) > 0.5 ? 1 : 0;
   const dRight = readBtn(g, 15) > 0.5 ? 1 : 0;
-  pad.ax = ctx.clamp(_ls.x + (dRight - dLeft), -1, 1);
-  pad.ry = ctx.clamp(-_ls.y + (dUp - dDown), -1, 1);
+  pad.ax = dRight - dLeft;
   pad.left = 0;
   pad.right = 0;
   pad.yl = 0;
   pad.yr = 0;
-
-  // Analógico direito (eixos 2/3): rolagem auxiliar e ajuste de potência/aceleração
-  radialStick(readAxis(g, 2), readAxis(g, 3), _rs);
-  pad.rx = _rs.x;
-  pad.ay = -_rs.y;
 
   // Leitura escalar dos botões do padrão Standard Gamepad
   const bA = readBtn(g, 0) > 0.5 ? 1 : 0;
@@ -566,9 +618,9 @@ function pollPad() {
 
   const mode = ctx.state.mode;
   const playing = mode === 'playing';
-  const infoEl = document.getElementById('info');
-  const infoOpen = !!(infoEl && !infoEl.classList.contains('hidden'));
+  const infoOpen = !!(infoOverlayEl && !infoOverlayEl.classList.contains('hidden'));
   const prev = pad.prev;
+  const nowMs = performance.now();
 
   // Tiro contínuo: RT/R2 ou A/Cross
   pad.fire = playing && (bA === 1 || bRT === 1);
@@ -588,6 +640,7 @@ function pollPad() {
     setCfg(false);
     helpPanel.classList.remove('on');
   } else if (bombEdge && playing) {
+    padBombGlowUntil = nowMs + 350;
     haptic('bomb');
     ctx.useBomb();
   }
@@ -598,6 +651,7 @@ function pollPad() {
 
   // Míssil teleguiado (LT/L2)
   if (bLT === 1 && !prev[6] && playing) {
+    padMissileGlowUntil = nowMs + 350;
     haptic('missile');
     ctx.fireMissile();
   }
@@ -623,7 +677,42 @@ function pollPad() {
     ctx.startGameFaded();
   }
 
-  // Atenua controles touch assim que qualquer eixo ou botão do controle for utilizado
+  // Feedback visual ao vivo nos botões touch (apenas durante playing e quando o estado mudar)
+  if (!playing) {
+    clearPadActiveVisuals();
+  } else {
+    setCls(fireBtn, 'is-active', 'actFire', pad.fire);
+    setCls(nitroBtn, 'is-active', 'actNitro', nitroHeld || !!ctx.state.nitroOn);
+    setCls(bombBtn, 'is-active', 'actBomb', (bRB === 1 || bB === 1) || nowMs < padBombGlowUntil);
+    setCls(missileBtn, 'is-active', 'actMissile', bLT === 1 || nowMs < padMissileGlowUntil);
+    setCls(lockBtn, 'is-active', 'actLock', bY === 1 || bR3 === 1);
+    setCls(orbBtn, 'is-active', 'actOrb', bSelect === 1);
+    setCls(btn4Btn, 'is-active', 'actChase', bL3 === 1);
+    const stickActive = pad.rx !== 0 || pad.ry !== 0;
+    const crossActive = pad.ax !== 0 || pad.ay !== 0 || pad.up > 0;
+    setCls(stick, 'is-active', 'actStick', stickActive);
+    setCls(crossEl, 'is-active', 'actCross', crossActive);
+    if (stickId === null && !apShown) {
+      if (stickActive) {
+        const R = (stick.offsetWidth || 112) * 0.34;
+        const px = Math.round(pad.rx * R);
+        const py = Math.round(-pad.ry * R);
+        if (px !== _vis.padStickX || py !== _vis.padStickY) {
+          _vis.padStickX = px;
+          _vis.padStickY = py;
+          _vis.padStickMoved = true;
+          stickKnob.style.transform = 'translate(' + px + 'px,' + py + 'px)';
+        }
+      } else if (_vis.padStickMoved) {
+        _vis.padStickMoved = false;
+        _vis.padStickX = 999;
+        _vis.padStickY = 999;
+        stickKnob.style.transform = 'translate(0,0)';
+      }
+    }
+  }
+
+  // Atenua parcialmente controles touch (0.42) assim que qualquer eixo ou botão for utilizado
   const anyInput = (
     _ls.x !== 0 || _ls.y !== 0 || _rs.x !== 0 || _rs.y !== 0 ||
     bA || bB || bX || bY || bLB || bRB || bLT || bRT ||

@@ -225,7 +225,7 @@
   #devPanel button:active{transform:scale(.96);}
   #devPanel button.on{background:rgba(34,110,72,.82); color:#f2fff8; border-color:rgba(150,255,200,.85); box-shadow:0 0 12px rgba(80,255,170,.30);}
   #helpPanel{position:fixed; right:max(16px, env(safe-area-inset-right, 0px)); bottom:max(16px, env(safe-area-inset-bottom, 0px));
-    z-index:14; width:min(330px, calc(100vw - 32px)); padding:12px 14px; border-radius:14px; border:1px solid var(--line);
+    z-index:14; width:min(330px, calc(100vw - 32px)); max-height:calc(100dvh - 120px); overflow-y:auto; padding:12px 14px; border-radius:14px; border:1px solid var(--line);
     background:rgba(8,12,22,.86); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
     font-size:11.5px; color:#b9c6dc; letter-spacing:.05em; line-height:1.75; text-align:left; display:none;}
   #helpPanel.on{display:block;}
@@ -722,9 +722,35 @@ body.baixo.fs #bombBtn, body.baixo.fs #missileBtn, body.baixo.fs #nitroBtn, body
   translate:0 -10px !important;
 }
 
-/* ---------- Fase 5/8: controle Bluetooth (Gamepad API) ---------- */
-#touch{transition:opacity .28s ease;}
-body.touch.gamepad-active #touch{opacity:.14;}
+/* ---------- Fase 5/9: controle Bluetooth (Gamepad API) + feedback visual ao vivo ---------- */
+#touch > *{transition:opacity .22s ease, transform .12s ease, filter .12s ease, box-shadow .12s ease;}
+body.touch.gamepad-active #touch > *{opacity:.42;}
+body.touch.gamepad-active #touch > .is-active,
+body.touch.gamepad-active #touch > .apx,
+body.touch.gamepad-active #touch > .on{opacity:1 !important;}
+#touch button.is-active{
+  transform:scale(1.08) !important;
+  filter:brightness(1.45) saturate(1.25);
+  box-shadow:0 0 28px var(--c, #48d8ff), inset 0 0 18px var(--c, #48d8ff) !important;
+  border-color:#ffffff !important;
+}
+#touch #stick.is-active::before, #touch #stick.is-active::after,
+#touch #cross.is-active::before, #touch #cross.is-active::after{
+  border-color:#9fefff;
+  box-shadow:0 0 22px rgba(72,216,255,.78), inset 0 0 10px rgba(72,216,255,.35);
+}
+#touch #lockBtn.apx, #touch #btn4Btn.apx{
+  animation:apLockPulse 1.1s ease-in-out infinite;
+}
+@keyframes apLockPulse{
+  0%, 100%{transform:scale(1); filter:brightness(1.14); box-shadow:0 0 20px #5dff8a, inset 0 0 12px #5dff8a;}
+  50%{transform:scale(1.08); filter:brightness(1.42); box-shadow:0 0 32px #5dff8a, inset 0 0 18px #5dff8a;}
+}
+#helpPanel .pad-help{
+  margin-top:8px;
+  padding-top:8px;
+  border-top:1px solid rgba(140,170,220,.22);
+}
 #padToast{
   position:fixed;
   left:50%;

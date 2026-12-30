@@ -512,9 +512,9 @@ function updateAutopilot(dt) {
 }
 function freeFlight(dt, rate) {
   const s = shipState, Rs = shellR(), c = (v) => clamp(v, -1, 1), k = (x) => x ? 1 : 0;
-  const pitch = ctx.invY * c(k(ctx.input.pup) - k(ctx.input.pdown) + ctx.look.y + ctx.tilt.y + ctx.pad.ry);          // cima = baixa o bico
-  const yaw = c(k(ctx.input.yl) - k(ctx.input.yr) + ctx.pad.yl - ctx.pad.yr + ctx.pad.left - ctx.pad.right - ctx.input.ax - ctx.pad.ax) - ctx.tilt.x * 2;   // analógico esquerdo: leme
-  const roll = c(k(ctx.input.right) - k(ctx.input.left) + ctx.look.x + ctx.pad.rx);   // analógico direito: rolagem
+  const pitch = ctx.invY * c(k(ctx.input.pup) - k(ctx.input.pdown) + ctx.look.y + ctx.tilt.y + ctx.pad.ry);          // analógico direito (eixo 3): inclinação 360° invertida
+  const yaw = c(k(ctx.input.yl) - k(ctx.input.yr) + ctx.pad.yl - ctx.pad.yr + ctx.pad.left - ctx.pad.right - ctx.input.ax - ctx.pad.ax) - ctx.tilt.x * 2;   // D-pad (14/15): leme / guinada
+  const roll = c(k(ctx.input.right) - k(ctx.input.left) + ctx.look.x + ctx.pad.rx);   // analógico esquerdo (eixo 0): rolagem 360°
   const a = 1 - Math.exp(-5 * dt);
   const vf = clamp(Math.abs(s.vel) / Math.max(1e-6, SPD_MAX * speedF(state.R)), 0, 1);   // 0 = parado, 1 = velocidade máxima
   rate *= 0.85 - 0.45 * vf;                                  // quanto mais rápido, mais suave a direção

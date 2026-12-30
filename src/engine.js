@@ -2485,7 +2485,55 @@ function tryAutoFullscreen() {
   } catch (err) { /* navegador bloqueou ou não suporta */ }
 }
 
-/* ---------- botões ---------- */
+/* ---------- botões e feedback audiovisual de UI (v16) ---------- */
+const UI_BTN_SEL = '.btn, #pauseOpts > button, #utils button, #devPanel button';
+const _uiFlashTimers = new WeakMap();
+function triggerUiFx(el, kind) {
+  const k = kind || 'click';
+  if (k === 'hover') {
+    Sound.ui_hover();
+    return;
+  }
+  Sound.init();
+  Sound.ui(k);
+  if (el && el.classList) {
+    el.classList.remove('ui-flash');
+    void el.offsetWidth;
+    el.classList.add('ui-flash');
+    const prevT = _uiFlashTimers.get(el);
+    if (prevT) clearTimeout(prevT);
+    _uiFlashTimers.set(el, setTimeout(() => {
+      el.classList.remove('ui-flash');
+      _uiFlashTimers.delete(el);
+    }, 300));
+  }
+  if (ctx.haptic) ctx.haptic('ui');
+}
+ctx.triggerUiFx = triggerUiFx;
+
+document.addEventListener('pointerenter', (e) => {
+  if (e.pointerType !== 'mouse' || !(e.target instanceof Element)) return;
+  const btn = e.target.closest(UI_BTN_SEL);
+  if (btn) Sound.ui_hover();
+}, { capture: true, passive: true });
+
+document.addEventListener('click', (e) => {
+  if (!(e.target instanceof Element)) return;
+  const btn = e.target.closest(UI_BTN_SEL);
+  if (!btn) return;
+  let kind = 'click';
+  if (btn.dataset.ui === 'start') kind = 'start';
+  else if (btn.dataset.ui === 'cancel') kind = 'cancel';
+  else if (btn.id === 'cfgBtn') {
+    const cp = document.getElementById('cfgPanel');
+    if (cp && cp.classList.contains('on')) kind = 'cancel';
+  } else if (btn.id === 'helpBtn') {
+    const hp = document.getElementById('helpPanel');
+    if (hp && hp.classList.contains('on')) kind = 'cancel';
+  }
+  triggerUiFx(btn, kind);
+}, { capture: true });
+
 $('startBtn').addEventListener('click', () => { tryAutoFullscreen(); startGameFaded(); });
 function openInfo(open) {
   const ie = document.getElementById('info');
@@ -2496,6 +2544,16 @@ function openInfo(open) {
 }
 $('infoBtn').addEventListener('click', () => openInfo(true));
 $('infoBack').addEventListener('click', () => openInfo(false));
+{
+  const cc = document.getElementById('cfgClose');
+  if (cc) cc.addEventListener('click', () => {
+    const cp = document.getElementById('cfgPanel');
+    const cb = document.getElementById('cfgBtn');
+    if (cp) cp.classList.remove('on');
+    if (cb) cb.setAttribute('aria-expanded', 'false');
+    cc.blur();
+  });
+}
 $('againBtn').addEventListener('click', () => { tryAutoFullscreen(); startGameFaded(); });
 $('resumeBtn').addEventListener('click', () => setMode('playing'));
 ui.muteBtn.addEventListener('click', toggleMute);
@@ -2515,7 +2573,7 @@ requestAnimationFrame(() => requestAnimationFrame(() => curtainTo(0, 900)));
 window.__HORIZONTE__ = {
   ripple: ctx.ripple, gameOver,
   state, shipState, asteroids: ctx.asteroids, input: ctx.input, bullets: ctx.bullets, ship: ctx.ship, camera: ctx.camera, startGame, setMode,
-  spawnAsteroid: ctx.spawnAsteroid, addScore, addShake, triggerHitstop, panFromWorld, spatialFromWorld, AUDIO_CFG, HUD_CFG, getHudSymbology: () => _hudSymState, drawAim, Sound, useBomb: ctx.useBomb, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
+  spawnAsteroid: ctx.spawnAsteroid, addScore, addShake, triggerHitstop, panFromWorld, spatialFromWorld, AUDIO_CFG, HUD_CFG, getHudSymbology: () => _hudSymState, drawAim, triggerUiFx, Sound, useBomb: ctx.useBomb, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
   emitParticle: ctx.emitParticle, emitVacuumDust: ctx.emitVacuumDust, spawnGrains: ctx.spawnGrains,
   spawnThermalFlash: ctx.spawnThermalFlash, spawnShockwave: ctx.spawnShockwave, getVfxCounts: ctx.getVfxCounts, removeAsteroid: ctx.removeAsteroid,
   get qScale() { return ctx.qScale; }, set qScale(v) { ctx.qScale = v; ctx.resize(); },

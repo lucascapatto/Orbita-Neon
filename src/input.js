@@ -30,8 +30,11 @@ const keyMap = { KeyA: 'yl', ArrowLeft: 'left', KeyD: 'yr', ArrowRight: 'right',
 window.addEventListener('keydown', (e) => {
   if (keyMap[e.code]) { input[keyMap[e.code]] = true; e.preventDefault(); }
   if (e.code === 'Space') e.preventDefault();
-  if (e.code === 'Escape' && !document.getElementById('info').classList.contains('hidden')) { ctx.openInfo(false); return; }
-  if (e.code === 'Escape' && ctx.state.camMode) { ctx.setCamMode(false); return; }
+  if (e.code === 'Escape' && !document.getElementById('info').classList.contains('hidden')) { Sound.init(); Sound.ui_cancel(); ctx.openInfo(false); return; }
+  if (e.code === 'Escape' && ctx.state.camMode) { Sound.init(); Sound.ui_cancel(); ctx.setCamMode(false); return; }
+  if (e.code === 'Escape' && ctx.state.mode === 'paused' && (cfgPanel.classList.contains('on') || helpPanel.classList.contains('on'))) {
+    Sound.init(); Sound.ui_cancel(); setCfg(false); helpPanel.classList.remove('on'); return;
+  }
   if (e.code === 'KeyP' || e.code === 'Escape') ctx.togglePause();
   if (e.code === 'KeyC' && !e.repeat && document.body.classList.contains('dev')) ctx.toggleCamMode();
   if (e.code === 'KeyR' && ctx.state.mode === 'over') ctx.startGameFaded();
@@ -529,6 +532,62 @@ function clearPadActiveVisuals() {
   }
 }
 
+// Navegação de foco de UI via controle Bluetooth (array pré-alocado, ativo somente fora de playing)
+const _padUiList = [];
+let _padUiIdx = -1;
+let _padUiEl = null;
+let _padNavAt = 0;
+
+function clearPadUiFocus() {
+  if (_padUiEl) {
+    _padUiEl.classList.remove('ui-focus');
+    _padUiEl = null;
+  }
+  _padUiIdx = -1;
+}
+
+function setPadUiFocus(idx) {
+  const el = _padUiList[idx] || null;
+  if (_padUiEl && _padUiEl !== el) _padUiEl.classList.remove('ui-focus');
+  _padUiIdx = el ? idx : -1;
+  _padUiEl = el;
+  if (_padUiEl) _padUiEl.classList.add('ui-focus');
+}
+
+function pushVisibleBtn(idOrEl) {
+  const el = typeof idOrEl === 'string' ? document.getElementById(idOrEl) : idOrEl;
+  if (!el || el.offsetParent === null) return;
+  _padUiList.push(el);
+}
+
+function collectPadUiButtons(mode, infoOpen) {
+  _padUiList.length = 0;
+  if (infoOpen) {
+    pushVisibleBtn('infoBack');
+  } else if (mode === 'menu') {
+    pushVisibleBtn('startBtn');
+    pushVisibleBtn('infoBtn');
+  } else if (mode === 'over') {
+    pushVisibleBtn('againBtn');
+  } else if (mode === 'paused') {
+    if (cfgPanel && cfgPanel.classList.contains('on')) {
+      const box = document.getElementById('pauseOpts');
+      if (box) {
+        for (let i = 0; i < box.children.length; i++) {
+          if (box.children[i].tagName === 'BUTTON') pushVisibleBtn(box.children[i]);
+        }
+      }
+      pushVisibleBtn('cfgClose');
+    } else {
+      pushVisibleBtn('resumeBtn');
+      pushVisibleBtn('cfgBtn');
+      pushVisibleBtn('helpBtn');
+      pushVisibleBtn('muteBtn');
+      pushVisibleBtn('devBtn');
+    }
+  }
+}
+
 window.addEventListener('gamepaddisconnected', (e) => {
   const g = e && e.gamepad;
   const discIdx = g ? g.index : -1;
@@ -638,10 +697,14 @@ function pollPad() {
     (mode === 'paused' && (cfgPanel.classList.contains('on') || helpPanel.classList.contains('on')))
   );
   if (bB === 1 && !prev[1] && infoOpen) {
+    if (ctx.triggerUiFx) ctx.triggerUiFx(document.getElementById('infoBack'), 'cancel');
     ctx.openInfo(false);
+    clearPadUiFocus();
   } else if (bB === 1 && !prev[1] && mode === 'paused' && (cfgPanel.classList.contains('on') || helpPanel.classList.contains('on'))) {
+    if (ctx.triggerUiFx) ctx.triggerUiFx(document.getElementById('cfgClose'), 'cancel');
     setCfg(false);
     helpPanel.classList.remove('on');
+    clearPadUiFocus();
   } else {
     const nitroEdge = (bRB === 1 && !prev[5]) || (bB === 1 && !prev[1]);
     if (nitroEdge && playing) toggleNitro();
@@ -667,21 +730,52 @@ function pollPad() {
   if (orbitEdge && playing && ctx.toggleOrbit) ctx.toggleOrbit();
   if (chaseEdge && playing && ctx.toggleChase) ctx.toggleChase();
 
+  // Navegação de UI fora da partida (D-pad / analógico esquerdo com debounce, zero custo em playing)
+  if (playing) {
+    clearPadUiFocus();
+  } else {
+    const navNext = (dDown === 1 && !prev[13]) || (dRight === 1 && !prev[15]) || (_ls.y > 0.55 || _ls.x > 0.55);
+    const navPrev = (dUp === 1 && !prev[12]) || (dLeft === 1 && !prev[14]) || (_ls.y < -0.55 || _ls.x < -0.55);
+    if ((navNext || navPrev) && (nowMs - _padNavAt >= 200)) {
+      collectPadUiButtons(mode, infoOpen);
+      if (_padUiList.length > 0) {
+        _padNavAt = nowMs;
+        let nextIdx = _padUiIdx;
+        if (nextIdx < 0 || nextIdx >= _padUiList.length) nextIdx = 0;
+        else nextIdx = (nextIdx + (navNext ? 1 : -1) + _padUiList.length) % _padUiList.length;
+        setPadUiFocus(nextIdx);
+        Sound.init();
+        Sound.ui_hover();
+      }
+    }
+  }
+
   // Start/Menu: fecha manual, inicia/reinicia no menu ou pausa/retoma durante a partida
   if (bStart === 1 && !prev[9]) {
     if (infoOpen) {
+      if (ctx.triggerUiFx) ctx.triggerUiFx(document.getElementById('infoBack'), 'cancel');
       ctx.openInfo(false);
+      clearPadUiFocus();
     } else if (mode === 'menu' || mode === 'over') {
-      Sound.init();
+      const targetBtn = document.getElementById(mode === 'menu' ? 'startBtn' : 'againBtn');
+      if (ctx.triggerUiFx) ctx.triggerUiFx(targetBtn, 'start');
+      else Sound.init();
       if (ctx.tryAutoFullscreen) ctx.tryAutoFullscreen();
       ctx.startGameFaded();
     } else if (mode === 'playing' || mode === 'paused') {
+      if (ctx.triggerUiFx) ctx.triggerUiFx(document.getElementById('pauseBtn'), 'click');
       ctx.togglePause();
     }
-  } else if (bA === 1 && !prev[0] && !infoOpen && (mode === 'menu' || mode === 'over')) {
-    Sound.init();
-    if (ctx.tryAutoFullscreen) ctx.tryAutoFullscreen();
-    ctx.startGameFaded();
+  } else if (bA === 1 && !prev[0] && !playing) {
+    if (_padUiEl && document.body.contains(_padUiEl)) {
+      _padUiEl.click();
+    } else if (!infoOpen && (mode === 'menu' || mode === 'over')) {
+      const targetBtn = document.getElementById(mode === 'menu' ? 'startBtn' : 'againBtn');
+      if (ctx.triggerUiFx) ctx.triggerUiFx(targetBtn, 'start');
+      else Sound.init();
+      if (ctx.tryAutoFullscreen) ctx.tryAutoFullscreen();
+      ctx.startGameFaded();
+    }
   }
 
   // Feedback visual ao vivo nos botões touch (apenas durante playing e quando o estado mudar)

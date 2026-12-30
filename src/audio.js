@@ -47,7 +47,12 @@ export const Sound = (function () {
   };
   const bufs = { laser: null, emp: null, thruster: null, hull: null };
   const lastAt = { laser: -9, emp: -9, thruster: -9, hull: -9 };
-  const lastSynthAt = { impact: -9, rockCollide: -9, boom: -9, seismic: -9, missile: -9 };
+  const lastSynthAt = {
+    impact: -9, rockCollide: -9, boom: -9, seismic: -9, missile: -9,
+    uiHover: -9, uiClick: -9, uiCancel: -9, uiStart: -9,
+  };
+  const uiCounts = { hover: 0, click: 0, cancel: 0, start: 0 };
+  let lastUiSound = null;
 
   function clamp(v, a, b) {
     return v < a ? a : (v > b ? b : v);
@@ -851,6 +856,105 @@ export const Sound = (function () {
     });
   }
 
+  // ---------- v16: sons futuristas procedurais de interface (cabinBus, imunes ao ducking externo) ----------
+  function uiToneLayer(dest, type, f0, f1, dur, vol, delay, sources, gains, extras) {
+    const now = ctx.currentTime + (delay || 0);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(20, f0), now);
+    if (f1) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+    const atk = Math.min(0.012, dur * 0.25);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), now + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    o.connect(g).connect(dest);
+    sources.push(o);
+    gains.push(g);
+    o.start(now);
+    o.stop(now + dur + 0.03);
+  }
+
+  function uiHover() {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime;
+    if (now - lastSynthAt.uiHover < AUDIO_CFG.cooldowns.uiHover) return;
+    lastSynthAt.uiHover = now;
+    enforcePolyphony('ui');
+    const sources = [], gains = [], extras = [];
+    uiToneLayer(getBusNode('cabin'), 'sine', 1380, 1880, 0.048, 0.045, 0, sources, gains, extras);
+    registerVoice('ui', sources, gains, extras);
+    uiCounts.hover++;
+    lastUiSound = 'ui_hover';
+  }
+
+  function uiClick() {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime;
+    if (now - lastSynthAt.uiClick < AUDIO_CFG.cooldowns.uiClick) return;
+    lastSynthAt.uiClick = now;
+    enforcePolyphony('ui');
+    const dest = getBusNode('cabin');
+    const sources = [], gains = [], extras = [];
+    uiToneLayer(dest, 'triangle', 980, 1480, 0.075, 0.095, 0, sources, gains, extras);
+    uiToneLayer(dest, 'sine', 1960, 2340, 0.075, 0.055, 0.022, sources, gains, extras);
+    if (clickBuf) {
+      const s = ctx.createBufferSource();
+      s.buffer = clickBuf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1600;
+      const g = ctx.createGain();
+      g.gain.value = 0.06;
+      s.connect(hp).connect(g).connect(dest);
+      sources.push(s); gains.push(g); extras.push(hp);
+      s.start(now);
+    }
+    registerVoice('ui', sources, gains, extras);
+    uiCounts.click++;
+    lastUiSound = 'ui_click';
+  }
+
+  function uiCancel() {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime;
+    if (now - lastSynthAt.uiCancel < AUDIO_CFG.cooldowns.uiCancel) return;
+    lastSynthAt.uiCancel = now;
+    enforcePolyphony('ui');
+    const dest = getBusNode('cabin');
+    const sources = [], gains = [], extras = [];
+    uiToneLayer(dest, 'triangle', 420, 190, 0.115, 0.10, 0, sources, gains, extras);
+    uiToneLayer(dest, 'sine', 210, 115, 0.125, 0.065, 0, sources, gains, extras);
+    registerVoice('ui', sources, gains, extras);
+    uiCounts.cancel++;
+    lastUiSound = 'ui_cancel';
+  }
+
+  function uiStart() {
+    if (!ctx || muted) return;
+    const now = ctx.currentTime;
+    if (now - lastSynthAt.uiStart < AUDIO_CFG.cooldowns.uiStart) return;
+    lastSynthAt.uiStart = now;
+    enforcePolyphony('ui');
+    const dest = getBusNode('cabin');
+    const sources = [], gains = [], extras = [];
+    // Acorde/sweep ascendente futurista de decolagem (~420ms) + subgrave leve
+    uiToneLayer(dest, 'triangle', 220, 440, 0.38, 0.11, 0, sources, gains, extras);
+    uiToneLayer(dest, 'sine', 330, 660, 0.36, 0.085, 0.03, sources, gains, extras);
+    uiToneLayer(dest, 'sine', 440, 880, 0.34, 0.065, 0.07, sources, gains, extras);
+    uiToneLayer(dest, 'sine', 92, 62, 0.42, 0.14, 0, sources, gains, extras);
+    registerVoice('ui', sources, gains, extras);
+    uiCounts.start++;
+    lastUiSound = 'ui_start';
+  }
+
+  function ui(kind) {
+    if (kind === 'hover' || kind === 'ui_hover') uiHover();
+    else if (kind === 'click' || kind === 'ui_click') uiClick();
+    else if (kind === 'cancel' || kind === 'ui_cancel') uiCancel();
+    else if (kind === 'start' || kind === 'ui_start') uiStart();
+  }
+
   return {
     init,
     setDrone,
@@ -858,6 +962,11 @@ export const Sound = (function () {
     duckDrone,
     seismic,
     impact,
+    ui,
+    ui_hover: uiHover,
+    ui_click: uiClick,
+    ui_cancel: uiCancel,
+    ui_start: uiStart,
     setMuted(v) {
       muted = !!v;
       if (master) master.gain.value = muted ? 0 : AUDIO_CFG.masterGain;
@@ -883,6 +992,8 @@ export const Sound = (function () {
         boomCount,
         culledCount,
         lastAcoustic,
+        lastUiSound,
+        uiCounts: { hover: uiCounts.hover, click: uiCounts.click, cancel: uiCounts.cancel, start: uiCounts.start },
       };
     },
     // Alertas internos / cabine / rádio (sempre nítidos, imunes ao ducking externo)

@@ -33,7 +33,7 @@
     <h2 id="gpuTitle">SEM SINAL DA GPU</h2>
     <p id="gpuText">Este navegador não conseguiu abrir o motor 3D (WebGL) — é ele que desenha o buraco negro, a nave e os asteroides. A missão não pode começar aqui.</p>
     <p id="gpuHint">Ligue a aceleração de hardware nas configurações do navegador, ou abra o arquivo no Chrome, Edge, Firefox ou Safari atualizado, e recarregue esta página.</p>
-    <button class="btn" id="gpuBtn" type="button">Recarregar</button>
+    <button class="btn" id="gpuBtn" type="button" data-ui="click">Recarregar</button>
     <small>O jogo puxa a GPU: em aparelhos antigos, feche outras abas antes de tentar de novo.</small>
   </div>
 </div>
@@ -122,8 +122,9 @@
 <div id="cfgPanel" role="dialog" aria-label="Configurações">
   <h2>CONFIGURAÇÕES</h2>
   <div id="pauseOpts">
-    <button id="fsBtn" type="button" aria-pressed="false" title="Alternar tela cheia">⛶ TELA CHEIA</button>
+    <button id="fsBtn" type="button" aria-pressed="false" title="Alternar tela cheia" data-ui="click">⛶ TELA CHEIA</button>
   </div>
+  <button id="cfgClose" class="btn btn-cancel cfg-close" type="button" data-ui="cancel">FECHAR</button>
 </div>
 <div id="helpPanel">
   <div class="kb-only">
@@ -161,8 +162,8 @@
     <h1 class="title">ÓRBITA NEON</h1>
     <p class="sub">ÓRBITA DO BURACO NEGRO</p>
     <div class="menu-actions">
-      <button class="btn" id="startBtn">Iniciar missão</button>
-      <button class="btn ghost" id="infoBtn">Como jogar</button>
+      <button class="btn btn-start" id="startBtn" data-ui="start">Iniciar missão</button>
+      <button class="btn ghost" id="infoBtn" data-ui="click">Como jogar</button>
     </div>
     <div class="best">RECORDE&nbsp;&nbsp;<b id="bestMenu">000000</b></div>
     <p style="margin:14px 0 0;font-size:11px;opacity:.65">© 2026 Lucas Capatto. Todos os direitos reservados.</p>
@@ -223,7 +224,7 @@
         <span><b>NITRO</b> um toque liga, outro desliga</span>
       </div>
     </div>
-    <button class="btn" id="infoBack">Voltar</button>
+    <button class="btn btn-cancel" id="infoBack" data-ui="cancel">Voltar</button>
   </div>
 </div>
 
@@ -233,7 +234,7 @@
     <div class="badge">EM ESPERA</div>
     <h1 class="title" style="font-size:clamp(38px,31.2px,60px)">PAUSA</h1>
     <p class="pitch" style="margin-bottom:22px">O buraco negro espera. Aperte <kbd>P</kbd> ou toque abaixo para voltar à casca.</p>
-    <button class="btn" id="resumeBtn">Continuar</button>
+    <button class="btn" id="resumeBtn" data-ui="click">Continuar</button>
   </div>
 </div>
 
@@ -248,7 +249,7 @@
       <div><span>APROXIMAÇÃO</span><b id="finalMass">0%</b></div>
       <div><span>RECORDE</span><b id="finalBest">0</b></div>
     </div>
-    <button class="btn" id="againBtn">Jogar de novo</button>
+    <button class="btn btn-start" id="againBtn" data-ui="start">Jogar de novo</button>
   </div>
 </div>
 

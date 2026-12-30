@@ -252,3 +252,25 @@ export const HAPTIC_CFG = {
   bossKill: [40, 30, 60, 30, 80],
   ui: 10,
 };
+
+// Parâmetros de física de impacto, momento linear, tumbling e fratura no vácuo (v13)
+export const PHYSICS_CFG = {
+  laserImpulse: 0.85,      // impulso linear base de um disparo de laser em asteroide médio (mNorm = 1)
+  missileImpulse: 2.10,    // impulso linear de um míssil (~2,5x o laser)
+  ejectaBeta: 0.65,        // fator de recuo extra por ejeção de detritos (referência missão DART: Δp = (1 + β)·p)
+  maxImpactDv: 6.5,        // teto de Δv por impacto individual para manter legibilidade em pedras pequenas
+  torqueGain: 3.6,         // ganho de torque por braço de alavanca (r × F)
+  maxSpin: 7.0,            // teto de velocidade angular |omega| (rad/s)
+  maxTanSpeed: 1.65,       // teto de velocidade tangencial (em múltiplos de astRate·slow·Rs, independente da casca)
+  maxVr: 0.85,             // teto de velocidade radial (em cascas/s)
+  fractureGrace: 0.14,     // janela de graça (s) contra colisões fantasma entre fragmentos irmãos
+  rotFlingScale: 0.60,     // fração da velocidade tangencial rotacional (ω × r) transferida aos fragmentos
+  killTransfer: 0.45,      // fração do impulso/torque do golpe fatal transferida ao corpo pai antes da fratura
+  sepSpeedMed: [0.65, 1.15],   // velocidade de separação em cone 3D para fragmentos médios (u/s)
+  sepSpeedSmall: [1.10, 1.95], // velocidade de separação em cone 3D para fragmentos pequenos (u/s)
+  rubbleChipsHigh: 5,      // lascas sólidas (grains) por golpe em asteroide grande (qScale alto)
+  rubbleChipsLow: 2,       // lascas sólidas quando qScale <= 0.75
+  rubbleDustHigh: 7,       // poeira mineral no vácuo por golpe em asteroide grande (qScale alto)
+  rubbleDustLow: 3,        // poeira mineral quando qScale <= 0.75
+};
+

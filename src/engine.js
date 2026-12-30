@@ -46,6 +46,7 @@ import {
   NITRO_RECHARGE,
   NITRO_TIME,
   PERF_METER_CFG,
+  PHYSICS_CFG,
   R_MAX,
   R_MIN,
   SHIP_K,
@@ -2140,7 +2141,7 @@ window.__HORIZONTE__ = {
     };
   },
   killAll() { for (let i = ctx.asteroids.length - 1; i >= 0; i--) { state.kills++; addScore(25); ctx.removeAsteroid(i, true); } },
-  dust: ctx.dust, decor: ctx.decor, hitAsteroid: ctx.hitAsteroid, splitAsteroid: ctx.splitAsteroid, collideAsteroids: ctx.collideAsteroids, AST_TIERS, spawnDust: ctx.spawnDust, dustBurst: ctx.dustBurst,
+  dust: ctx.dust, decor: ctx.decor, hitAsteroid: ctx.hitAsteroid, splitAsteroid: ctx.splitAsteroid, collideAsteroids: ctx.collideAsteroids, AST_TIERS, PHYSICS_CFG, getAsteroidVel: ctx.getAsteroidVel, updateAsteroids: ctx.updateAsteroids, spawnDust: ctx.spawnDust, dustBurst: ctx.dustBurst,
   spawnRadialAsteroid: ctx.spawnRadialAsteroid, consumeAsteroid: ctx.consumeAsteroid, astRadius, dustRadius, dustContactR, limitSizeF, horizonFrac, LIMIT_OUT, collideDust: ctx.collideDust, toggleShells: ctx.toggleShells, astShellWires: ctx.astShellWires, holeShellWire: ctx.holeShellWire, setCamMode, toggleCamMode, SHELL_DEV: ctx.SHELL_DEV, applyShellDevHighlight: ctx.applyShellDevHighlight,
   devSummonEnemy: ctx.devSummonEnemy, setDevMode: ctx.setDevMode, togglePause,
   get dustCount() { return ctx.dust.length; },

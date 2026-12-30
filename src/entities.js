@@ -60,6 +60,7 @@ import {
   MISSILE_RATIO,
   MISSILE_REAL_M,
   MISSILE_TURN,
+  PHYSICS_CFG,
   PUFF_MAX,
   P_MAX,
   RIP_N,
@@ -863,6 +864,20 @@ const _pv = new T.Vector3(), _seg = new T.Vector3(), _cp = new T.Vector3();
 const _impDir = new T.Vector3(), _impSide = new T.Vector3(), _impOrtho = new T.Vector3(), _impPush = new T.Vector3();
 const _spFwd = new T.Vector3(), _spSide = new T.Vector3(), _spPush = new T.Vector3(), _spNd = new T.Vector3(), _spV = new T.Vector3();
 const _hitDirBuf = new T.Vector3();
+// Vetores e estruturas reutilizáveis para momento linear DART, torque r×F, colisões e fratura (v13, zero alocações)
+const _astVelA = new T.Vector3(), _astVelB = new T.Vector3();
+const _hvt = new T.Vector3(), _htq = new T.Vector3(), _hgv = new T.Vector3(), _hvb = new T.Vector3();
+const _impUnit = new T.Vector3(), _impBack = new T.Vector3(), _impLever = new T.Vector3(), _impTorque = new T.Vector3();
+const _hitSurface = new T.Vector3(), _rayM = new T.Vector3();
+const _spUp = new T.Vector3(), _spPos = new T.Vector3(), _spOff = new T.Vector3();
+const _spOmegaW = new T.Vector3(), _spTanRot = new T.Vector3(), _spTmpVel = new T.Vector3();
+const _ejVel = new T.Vector3(), _ejBasisS = new T.Vector3(), _ejBasisO = new T.Vector3(), _ejDir = new T.Vector3();
+const _splitParent = {
+  pos: new T.Vector3(), dir: new T.Vector3(), velT: new T.Vector3(),
+  velWorld: new T.Vector3(), omega: new T.Vector3(), quat: new T.Quaternion(), rad: 0.5,
+};
+const _brokenList = [];
+let fragSeq = 0;
 const _flashColCore = new T.Color(0xeafcff), _flashColCyan = new T.Color(0x4de6ff);
 
 // 1) Clarão térmico / vaporização de plasma (0.08s–0.14s, sem fogo/fumaça)
@@ -1144,8 +1159,8 @@ const _allShells = [1, ...LEVEL_SHELLS];
 const _gd = new T.Vector3(), _gup = new T.Vector3();
 let grainMesh = null;
 const _gm = new T.Object3D(), _gn = new T.Vector3();
-function spawnGrains(pos, radius, vel) {
-  const n = Math.min(14, Math.round(5 + radius * 8));
+function spawnGrains(pos, radius, vel, opts) {
+  const n = (opts && opts.count !== undefined) ? opts.count : Math.min(14, Math.round(5 + radius * 8));
   const posLen = pos.length();
   const here = posLen / Math.max(1e-4, ctx.shellR());
   let shell = _allShells[0];
@@ -1156,8 +1171,28 @@ function spawnGrains(pos, radius, vel) {
   }
   _gup.copy(pos).normalize();
   const baseSize = ctx.view.obj * ctx.wscale();
+  const useCone = !!(opts && opts.dir && opts.dir.lengthSq() > 1e-6);
+  if (useCone) {
+    _ejDir.copy(opts.dir).normalize();
+    _ejBasisS.set(Math.abs(_ejDir.y) > 0.85 ? 1 : 0, Math.abs(_ejDir.y) > 0.85 ? 0 : 1, 0).cross(_ejDir).normalize();
+    _ejBasisO.crossVectors(_ejDir, _ejBasisS).normalize();
+  }
+  const spread = (opts && opts.spread !== undefined) ? opts.spread : 0.72;
+  const sizeMul = (opts && opts.sizeMul !== undefined) ? opts.sizeMul : 1;
+  const lifeMin = (opts && opts.lifeMin !== undefined) ? opts.lifeMin : 35;
+  const lifeMax = (opts && opts.lifeMax !== undefined) ? opts.lifeMax : 60;
   for (let k = 0; k < n; k++) {
-    _gd.set(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize();
+    if (useCone) {
+      const ang = ctx.rnd(0, TAU), cone = ctx.rnd(0.08, spread);
+      const sc = Math.sin(cone), cc = Math.cos(cone);
+      _gd.set(
+        _ejDir.x * cc + (_ejBasisS.x * Math.cos(ang) + _ejBasisO.x * Math.sin(ang)) * sc,
+        _ejDir.y * cc + (_ejBasisS.y * Math.cos(ang) + _ejBasisO.y * Math.sin(ang)) * sc,
+        _ejDir.z * cc + (_ejBasisS.z * Math.cos(ang) + _ejBasisO.z * Math.sin(ang)) * sc
+      ).normalize();
+    } else {
+      _gd.set(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize();
+    }
     let idx;
     if (grainCount < GRAIN_MAX) {
       idx = grainCount++;
@@ -1166,7 +1201,10 @@ function spawnGrains(pos, radius, vel) {
       grainCursor = (grainCursor + 1) % GRAIN_MAX;
     }
     const g = grains[idx];
-    g.v.copy(_gd).multiplyScalar(radius * ctx.rnd(0.6, 2.6));
+    const sp = (opts && opts.speedMin !== undefined && opts.speedMax !== undefined)
+      ? ctx.rnd(opts.speedMin, opts.speedMax)
+      : radius * ctx.rnd(0.6, 2.6);
+    g.v.copy(_gd).multiplyScalar(sp);
     if (vel) g.v.add(vel);
     const vr = g.v.dot(_gup);
     g.v.addScaledVector(_gup, -vr);
@@ -1174,8 +1212,8 @@ function spawnGrains(pos, radius, vel) {
     g.shell = shell;
     g.r = posLen;
     g.t = 0;
-    g.life = ctx.rnd(35, 60);
-    g.size = ctx.rnd(0.012, 0.024) * baseSize;
+    g.life = ctx.rnd(lifeMin, lifeMax);
+    g.size = (useCone ? ctx.rnd(0.014, 0.028) : ctx.rnd(0.012, 0.024)) * baseSize * sizeMul;
     g.rot = ctx.rnd(0, 6);
     g.spin = ctx.rnd(-4, 4);
   }
@@ -1580,6 +1618,135 @@ function dirBehindHole(spread) {
   return new T.Vector3().copy(base).multiplyScalar(Math.cos(a)).addScaledVector(t, Math.sin(a)).normalize();
 }
 
+// ---------- helpers compartilhados de física de asteroides no vácuo (zero alocações) ----------
+function getAsteroidVel(a, out, spdOpt, RsOpt) {
+  const Rs = RsOpt !== undefined ? RsOpt : ctx.shellR();
+  const spd = spdOpt !== undefined ? spdOpt : Math.max(0.05, ctx.astRate() * ctx.state.slow);
+  return out.copy(a.velT).multiplyScalar(a.w * spd * a.shell * Rs).addScaledVector(a.dir, (a.vr || 0) * Rs);
+}
+function setAsteroidVel(a, v, spdOpt, RsOpt) {
+  if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) return;
+  const Rs = Math.max(1e-4, RsOpt !== undefined ? RsOpt : ctx.shellR());
+  const spd = Math.max(0.05, spdOpt !== undefined ? spdOpt : Math.max(0.05, ctx.astRate() * ctx.state.slow));
+  const radial = v.dot(a.dir);
+  a.vr = ctx.clamp(radial / Rs, -PHYSICS_CFG.maxVr, PHYSICS_CFG.maxVr);
+  _spTmpVel.copy(v).addScaledVector(a.dir, -radial);
+  const l = _spTmpVel.length();
+  const maxTan = PHYSICS_CFG.maxTanSpeed * spd * Rs;
+  if (l > 1e-5) {
+    a.velT.copy(_spTmpVel).divideScalar(l);
+    a.w = Math.min(l, maxTan) / (spd * Math.max(0.15, a.shell) * Rs);
+  } else {
+    a.w = 0;
+  }
+}
+function computeSurfaceHit(rayStart, rayStep, tClosest, center, radius, out) {
+  const L2 = rayStep.lengthSq();
+  if (L2 <= 1e-10) return out.copy(center);
+  _rayM.copy(rayStart).sub(center);
+  const b = _rayM.dot(rayStep);
+  const c = _rayM.lengthSq() - radius * radius;
+  if (c <= 0) {
+    return out.copy(rayStep).normalize().multiplyScalar(-radius).add(center);
+  }
+  const disc = b * b - L2 * c;
+  if (disc >= 0) {
+    const tEntry = ctx.clamp((-b - Math.sqrt(disc)) / L2, 0, 1);
+    return out.copy(rayStart).addScaledVector(rayStep, tEntry);
+  }
+  // Caso o acerto ocorra pela folga de colisão (BULLET_HIT / míssil), projeta sobre a casca da esfera
+  out.copy(rayStart).addScaledVector(rayStep, ctx.clamp(tClosest, 0, 1)).sub(center);
+  if (out.lengthSq() > 1e-10) return out.normalize().multiplyScalar(radius).add(center);
+  return out.copy(center);
+}
+function syncAsteroidSpin(a) {
+  if (!Number.isFinite(a.omega.x) || !Number.isFinite(a.omega.y) || !Number.isFinite(a.omega.z)) {
+    a.omega.set(0, 0, 0);
+  }
+  let len = a.omega.length();
+  if (len > PHYSICS_CFG.maxSpin) {
+    a.omega.multiplyScalar(PHYSICS_CFG.maxSpin / len);
+    len = PHYSICS_CFG.maxSpin;
+  }
+  if (len > 1e-5) {
+    a.axis.copy(a.omega).divideScalar(len);
+    a.spin = len;
+  } else {
+    a.spin = 0;
+  }
+}
+function addAsteroidTorque(a, torqueWorld, gain) {
+  _twQ.copy(a.mesh.quaternion).invert();
+  _twD.copy(torqueWorld).applyQuaternion(_twQ);
+  const Ix = a.inertia[0], Iy = a.inertia[1], Iz = a.inertia[2];
+  a.omega.x += (_twD.x / Ix) * gain;
+  a.omega.y += (_twD.y / Iy) * gain;
+  a.omega.z += (_twD.z / Iz) * gain;
+  syncAsteroidSpin(a);
+}
+function emitEjectaPlume(hitPos, backDir, astVel, radius, isRubble, hitCount) {
+  const low = ctx.qScale <= VFX_CFG.impact.qScaleLow;
+  _ejDir.copy(backDir);
+  if (_ejDir.lengthSq() < 1e-6) _ejDir.set(0, 1, 0);
+  else _ejDir.normalize();
+  _ejBasisS.set(Math.abs(_ejDir.y) > 0.85 ? 1 : 0, Math.abs(_ejDir.y) > 0.85 ? 0 : 1, 0).cross(_ejDir).normalize();
+  _ejBasisO.crossVectors(_ejDir, _ejBasisS).normalize();
+  // Faíscas e poeira mineral no cone reverso (pluma de ejeção estilo missão DART)
+  const sparkCnt = low ? 3 : 6;
+  for (let k = 0; k < sparkCnt; k++) {
+    const ang = ctx.rnd(0, TAU), cone = ctx.rnd(0.08, 0.72);
+    const sc = Math.sin(cone), cc = Math.cos(cone);
+    const dx = _ejDir.x * cc + (_ejBasisS.x * Math.cos(ang) + _ejBasisO.x * Math.sin(ang)) * sc;
+    const dy = _ejDir.y * cc + (_ejBasisS.y * Math.cos(ang) + _ejBasisO.y * Math.sin(ang)) * sc;
+    const dz = _ejDir.z * cc + (_ejBasisS.z * Math.cos(ang) + _ejBasisO.z * Math.sin(ang)) * sc;
+    const sp = ctx.rnd(3.4, 9.2);
+    const plasma = Math.random() < 0.55;
+    emitParticle(
+      hitPos.x, hitPos.y, hitPos.z,
+      dx * sp, dy * sp, dz * sp,
+      ctx.rnd(0.12, 0.30), ctx.rnd(0.42, 1.05),
+      plasma ? 0.78 : 0.70, plasma ? 0.94 : 0.78, plasma ? 1.0 : 0.86,
+      0.0, 0.28
+    );
+  }
+  const baseDust = low ? 2 : 4;
+  const dustCnt = baseDust + (isRubble ? (low ? PHYSICS_CFG.rubbleDustLow : PHYSICS_CFG.rubbleDustHigh) : 0);
+  for (let k = 0; k < dustCnt; k++) {
+    const ang = ctx.rnd(0, TAU), cone = ctx.rnd(0.12, 0.86);
+    const sc = Math.sin(cone), cc = Math.cos(cone);
+    const dx = _ejDir.x * cc + (_ejBasisS.x * Math.cos(ang) + _ejBasisO.x * Math.sin(ang)) * sc;
+    const dy = _ejDir.y * cc + (_ejBasisS.y * Math.cos(ang) + _ejBasisO.y * Math.sin(ang)) * sc;
+    const dz = _ejDir.z * cc + (_ejBasisS.z * Math.cos(ang) + _ejBasisO.z * Math.sin(ang)) * sc;
+    const sp = ctx.rnd(1.1, isRubble ? 4.4 : 3.2);
+    emitVacuumDust(
+      hitPos.x + dx * radius * 0.14,
+      hitPos.y + dy * radius * 0.14,
+      hitPos.z + dz * radius * 0.14,
+      dx * sp + astVel.x * 0.18,
+      dy * sp + astVel.y * 0.18,
+      dz * sp + astVel.z * 0.18,
+      ctx.rnd(VFX_CFG.impact.dustMinLife, VFX_CFG.impact.dustMaxLife),
+      ctx.rnd(0.85, isRubble ? 2.1 : 1.5),
+      ctx.rnd(0.15, isRubble ? 0.28 : 0.22)
+    );
+  }
+  // Comportamento "rubble pile": asteroide grande libera lascas sólidas antes da fratura final
+  if (isRubble) {
+    _ejVel.copy(astVel).multiplyScalar(0.35);
+    const chipCnt = low ? PHYSICS_CFG.rubbleChipsLow : Math.min(8, PHYSICS_CFG.rubbleChipsHigh + (hitCount >= 2 ? 2 : 0));
+    spawnGrains(hitPos, radius, _ejVel, {
+      count: chipCnt,
+      dir: _ejDir,
+      spread: 0.78,
+      speedMin: 1.8,
+      speedMax: 4.8,
+      sizeMul: 1.35,
+      lifeMin: 6,
+      lifeMax: 12,
+    });
+  }
+}
+
 const ORBIT_SPAWN = false;   // geração na casca da nave desligada por enquanto (true religa)
 function spawnAsteroid(anywhere, opts) {
   if (!ORBIT_SPAWN && !(opts && opts.shell !== undefined)) return null;
@@ -1605,50 +1772,117 @@ function spawnAsteroid(anywhere, opts) {
   const mesh = new T.Object3D();
   mesh.scale.setScalar(0.01);
   mesh.position.copy(dir).multiplyScalar(Rs * shell);
+  if (opts.quaternion) mesh.quaternion.copy(opts.quaternion);
   mesh.visible = true;
   const w = opts.w !== undefined ? opts.w : (Math.random() < 0.5 ? 1 : -1) * ctx.rnd(0.22, 0.46); // rad/s com sinal
-  asteroids.push({
+  const axis = new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize();
+  const spin = opts.spin !== undefined ? opts.spin : ctx.rnd(-1.4, 1.4);
+  const omega = opts.omega ? opts.omega.clone() : axis.clone().multiplyScalar(spin);
+  const ast = {
     mesh, rockIdx, rock, radius, tier, shell, hp, maxHp: hp, dir, velT, w, vr: opts.vr !== undefined ? opts.vr : 0,
     born: opts.born !== undefined ? opts.born : ctx.state.time,
     bound: !!opts.bound, home: shell,       // preso: fica na casca em que nasceu até levar uma colisão
-    axis: new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize(),
-    spin: ctx.rnd(-1.4, 1.4), flash: 0, lava, grow: 0, bumpT: -9,
+    axis, spin, omega,
+    inertia: [1.0, ctx.rnd(0.68, 0.85), ctx.rnd(1.18, 1.45)],
+    fragGroup: opts.fragGroup || 0,
+    fragGraceUntil: opts.fragGraceUntil || 0,
+    hitCount: 0,
+    hitDir: new T.Vector3(),
+    hasHitDir: false,
+    flash: 0, lava, grow: 0, bumpT: -9,
     baseEmissive: lava ? 1.28 : 0.98,
-  });
-  return asteroids[asteroids.length - 1];
+  };
+  if (opts.omega) syncAsteroidSpin(ast);
+  asteroids.push(ast);
+  return ast;
 }
 
-// grande -> 2 médios + 2 pequenos; médio -> 3 pequenos; pedaços desiguais + rajada rápida de estilhaços em cone oposto ao impacto
-function splitAsteroid(dir0, vel0, rad0, kids, shell, vr, w0, hitDir) {
+// grande -> 2 médios + 2 pequenos; médio -> 3 pequenos; herança de inércia (v + ω×r) em cone 3D e janela de graça contra colisões fantasma
+function splitAsteroid(dir0, vel0, rad0, kids, shell, vr, w0, hitDir, parentPhys) {
   const Rs = ctx.shellR();
+  const spd = Math.max(0.05, ctx.astRate() * ctx.state.slow);
   const low = ctx.qScale <= VFX_CFG.impact.qScaleLow;
-  if (hitDir && hitDir.lengthSq() > 1e-6) _spFwd.copy(hitDir);
+  // Mantém retrocompatibilidade se parentPhys não for passado
+  const pp = parentPhys || _splitParent;
+  if (!parentPhys) {
+    pp.dir.copy(dir0).normalize();
+    pp.velT.copy(vel0);
+    pp.pos.copy(pp.dir).multiplyScalar(shell * Rs);
+    pp.velWorld.copy(vel0).multiplyScalar((w0 || 0) * spd * shell * Rs).addScaledVector(pp.dir, (vr || 0) * Rs);
+    pp.omega.set(0, 0, 0);
+    pp.quat.identity();
+    pp.rad = rad0;
+  }
+  // Base ortonormal do cone 3D na direção do impacto
+  if (hitDir && hitDir.lengthSq() > 1e-6) _spFwd.copy(hitDir).normalize();
   else {
     _spFwd.set(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1));
     if (_spFwd.lengthSq() < 1e-4) _spFwd.set(1, 0, 0);
+    _spFwd.normalize();
   }
-  _spFwd.addScaledVector(dir0, -_spFwd.dot(dir0));
-  if (_spFwd.lengthSq() < 1e-6) {
-    _spFwd.set(dir0.z, 0.1, -dir0.x).addScaledVector(dir0, -(_spFwd.x * dir0.x + _spFwd.y * dir0.y + _spFwd.z * dir0.z));
-  }
-  _spFwd.normalize();
-  _spSide.crossVectors(dir0, _spFwd).normalize();
-  const off = Math.min(0.9, rad0 * 0.8) / Rs;
-  // ordem no leque: os maiores saem pelo meio, os menores pelas beiradas
-  const slots = kids.length === 4 ? [-0.55, 0.55, -1.45, 1.45] : [0, -1.2, 1.2];
+  _spSide.set(Math.abs(_spFwd.y) > 0.85 ? 1 : 0, Math.abs(_spFwd.y) > 0.85 ? 0 : 1, 0).cross(_spFwd).normalize();
+  _spUp.crossVectors(_spFwd, _spSide).normalize();
+
+  const grp = ++fragSeq;
+  const graceUntil = ctx.state.time + PHYSICS_CFG.fractureGrace;
+  _spOmegaW.copy(pp.omega).applyQuaternion(pp.quat);
+  const minLen = ctx.state.R * ctx.view.ns + 0.15;
+  const maxLen = LIMIT_OUT * Rs - 0.15;
+
   for (let k = 0; k < kids.length; k++) {
-    const ang = slots[k] + ctx.rnd(-0.34, 0.34);
-    _spPush.copy(_spFwd).multiplyScalar(Math.cos(ang)).addScaledVector(_spSide, Math.sin(ang));
-    _spNd.copy(dir0).multiplyScalar(Math.cos(off)).addScaledVector(_spPush, Math.sin(off)).normalize();
-    const kick = ctx.rnd(0.22, 0.44) * (kids[k] === 'small' ? 1.55 : 1.05);   // caco leve voa mais rápido no vácuo
-    _spV.copy(vel0).multiplyScalar(w0).addScaledVector(_spPush, kick);
-    const speed = _spV.length();
-    const child = spawnAsteroid(false, { tier: kids[k], dir: _spNd, velT: _spV, w: Math.min(1.25, speed),
-      scale: ctx.rnd(0.72, 1.22), born: ctx.state.time - 0.55, shell, vr: (vr || 0) + ctx.rnd(-0.14, 0.14) });
+    const isSmall = kids[k] === 'small';
+    const az = (k / kids.length) * TAU + ctx.rnd(-0.30, 0.30);
+    const coneAng = isSmall ? ctx.rnd(0.45, 1.02) : ctx.rnd(0.32, 0.76);
+    const cc = Math.cos(coneAng), sc = Math.sin(coneAng);
+    _spPush.copy(_spFwd).multiplyScalar(cc)
+      .addScaledVector(_spSide, sc * Math.cos(az))
+      .addScaledVector(_spUp, sc * Math.sin(az))
+      .normalize();
+
+    const childScale = ctx.rnd(0.76, 1.16);
+    const childR = AST_TIERS[kids[k]].r * childScale * ctx.view.obj * ctx.wscale();
+    // Deslocamento radial mínimo para evitar sobreposição imediata entre fragmentos
+    const sepDist = Math.max(rad0 * 0.78, rad0 * 0.45 + childR * 1.18);
+    _spPos.copy(pp.pos).addScaledVector(_spPush, sepDist);
+    const rawLen = _spPos.length();
+    if (rawLen < 1e-4) _spNd.copy(_spPush);
+    else _spNd.copy(_spPos).divideScalar(rawLen);
+    const childLen = ctx.clamp(rawLen, minLen + childR, maxLen - childR);
+    const childShell = childLen / Rs;
+
+    // Transferência de momento linear + arremesso tangencial rotacional (ω × r) + separação calibrada
+    _spOff.copy(_spPush).multiplyScalar(sepDist);
+    _spTanRot.crossVectors(_spOmegaW, _spOff).multiplyScalar(PHYSICS_CFG.rotFlingScale);
+    const rng = isSmall ? PHYSICS_CFG.sepSpeedSmall : PHYSICS_CFG.sepSpeedMed;
+    const sepSp = ctx.rnd(rng[0], rng[1]);
+    _spV.copy(pp.velWorld).add(_spTanRot).addScaledVector(_spPush, sepSp);
+
+    const child = spawnAsteroid(false, {
+      tier: kids[k],
+      dir: _spNd,
+      velT: pp.velT,
+      scale: childScale,
+      born: ctx.state.time - 0.55,
+      shell: childShell,
+      fragGroup: grp,
+      fragGraceUntil: graceUntil,
+      quaternion: pp.quat,
+    });
     if (!child) continue;
+    setAsteroidVel(child, _spV, spd, Rs);
+    child.bound = false;
     child.dmgT = ctx.state.time;
-    child.spin = (Math.random() < 0.5 ? -1 : 1) * ctx.rnd(1.5, 3.6);
-    const px = _spNd.x * Rs, py = _spNd.y * Rs, pz = _spNd.z * Rs;
+    child.grow = 0.768;
+    child.mesh.position.copy(_spNd).multiplyScalar(childLen);
+    // Herda velocidade angular do corpo original + leve perturbação caótica da fratura
+    const jit = isSmall ? 1.15 : 0.65;
+    child.omega.copy(pp.omega);
+    child.omega.x += ctx.rnd(-jit, jit);
+    child.omega.y += ctx.rnd(-jit, jit);
+    child.omega.z += ctx.rnd(-jit, jit);
+    syncAsteroidSpin(child);
+
+    const px = child.mesh.position.x, py = child.mesh.position.y, pz = child.mesh.position.z;
     const sparks = low ? 2 : 4;
     for (let q = 0; q < sparks; q++) {
       const coneSp = ctx.rnd(3.2, 7.8);
@@ -2826,7 +3060,10 @@ function updateMissiles(dt) {
       if (dx * dx + dy * dy + dz * dz < rr * rr && t < hitT) { hit = j; hitT = t; }
     }
     if (hit >= 0) {
-      const a = asteroids[hit], p = a.mesh.position;
+      const a = asteroids[hit];
+      const aR = Math.max(0.05, a.radius * a.grow * ctx.limitSizeF(a.shell, a.radius) * 0.95);
+      computeSurfaceHit(pos, _v1, hitT, a.mesh.position, aR, _hitSurface);
+      const p = _hitSurface;
       m.alive = false; m.target = null; m.obj.visible = false;
       const low = ctx.qScale <= VFX_CFG.impact.qScaleLow;
       const mCnt = low ? 12 : 22;
@@ -2838,9 +3075,9 @@ function updateMissiles(dt) {
           plasma ? 0.82 : 0.72, plasma ? 0.96 : 0.82, plasma ? 1.0 : 0.92, 0.0, 0.35);
       }
       a.hp = Math.min(a.hp, 1);
-      hitAsteroid(hit, p.x, p.y, p.z);
-      Sound.boom(true, ctx.panFromWorld(p));
-      ctx.addShake(0.45, p);
+      hitAsteroid(hit, p.x, p.y, p.z, m.vel.x, m.vel.y, m.vel.z, PHYSICS_CFG.missileImpulse / PHYSICS_CFG.laserImpulse);
+      Sound.boom(true, ctx.panFromWorld(a.mesh.position));
+      ctx.addShake(0.45, a.mesh.position);
       continue;
     }
     pos.add(_v1);
@@ -2861,7 +3098,8 @@ function bombWave() {
     const a = bombFila.shift().a, i = asteroids.indexOf(a);
     if (i < 0) continue;                          // já foi destruído por outra coisa
     a.hp = 1;
-    hitAsteroid(i, a.mesh.position.x, a.mesh.position.y, a.mesh.position.z);
+    _hitSurface.copy(a.mesh.position).sub(ship.position);
+    hitAsteroid(i, a.mesh.position.x, a.mesh.position.y, a.mesh.position.z, _hitSurface.x, _hitSurface.y, _hitSurface.z, 0.7);
     k++;
   }
   bombing = false;
@@ -2928,7 +3166,29 @@ function updateAsteroids(dt) {
     const aR = a.radius * gs * ctx.limitSizeF(a.shell, a.radius);
     a.mesh.position.copy(a.dir).multiplyScalar(Rs * a.shell);
     a.mesh.scale.setScalar(aR);
-    a.mesh.rotateOnAxis(a.axis, a.spin * (0.4 + spd * 0.6) * dt);
+    // Tumbling 3D livre de torque (Euler ponto médio / RK2) preservando |omega| sem atrito rotacional
+    const rotDt = (0.4 + spd * 0.6) * dt;
+    const ox = a.omega.x, oy = a.omega.y, oz = a.omega.z;
+    const wMag0 = Math.sqrt(ox * ox + oy * oy + oz * oz);
+    if (wMag0 > 1e-5 && rotDt > 0) {
+      const Ix = a.inertia[0], Iy = a.inertia[1], Iz = a.inertia[2];
+      const kX = (Iy - Iz) / Ix, kY = (Iz - Ix) / Iy, kZ = (Ix - Iy) / Iz;
+      const mx = ox + 0.5 * rotDt * kX * oy * oz;
+      const my = oy + 0.5 * rotDt * kY * oz * ox;
+      const mz = oz + 0.5 * rotDt * kZ * ox * oy;
+      let nx = ox + rotDt * kX * my * mz;
+      let ny = oy + rotDt * kY * mz * mx;
+      let nz = oz + rotDt * kZ * mx * my;
+      const wMag1 = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      if (wMag1 > 1e-6 && Number.isFinite(wMag1)) {
+        const corr = wMag0 / wMag1;
+        nx *= corr; ny *= corr; nz *= corr;
+        a.omega.set(nx, ny, nz);
+        a.axis.set(nx / wMag0, ny / wMag0, nz / wMag0);
+        a.spin = wMag0;
+      }
+      a.mesh.rotateOnAxis(a.axis, wMag0 * rotDt);
+    }
     // Culling visual: sub-pixel ou ocluído atrás do horizonte de eventos (física e colisão preservadas)
     if (hasCam) {
       _ocToA.copy(a.mesh.position).sub(_ocCam);
@@ -2982,21 +3242,15 @@ function updateAsteroids(dt) {
 // os asteroides batem uns nos outros: se empurram, quicam, soltam faísca e perdem vida em impactos fortes (sem pontuar)
 const _ha = new T.Vector3(), _hb = new T.Vector3(), _hn = new T.Vector3();
 const _twQ = new T.Quaternion(), _twD = new T.Vector3(), _twW = new T.Vector3();
-function collideAsteroids() {              // quicam em 3D (massa pelo volume); batida forte tira 1 de vida, sem pontuar
-  const Rs = ctx.shellR(), spd = Math.max(1e-4, ctx.astRate() * ctx.state.slow);
-  const vel = (a, out) => out.copy(a.velT).multiplyScalar(a.w * spd * a.shell * Rs).addScaledVector(a.dir, (a.vr || 0) * Rs);
-  const apply = (a, v) => {
-    const radial = v.dot(a.dir);
-    a.vr = ctx.clamp(radial / Rs, -0.5, 0.5);
-    v.addScaledVector(a.dir, -radial);
-    const l = v.length();
-    if (l > 1e-5) { a.velT.copy(v).divideScalar(l); a.w = Math.min(1.2, l / (spd * a.shell * Rs)); }
-  };
+function collideAsteroids() {              // quicam em 3D (massa pelo volume m ∝ r³); zero alocações por frame
+  const Rs = ctx.shellR(), spd = Math.max(0.05, ctx.astRate() * ctx.state.slow);
+  const low = ctx.qScale <= VFX_CFG.impact.qScaleLow;
   const move = (a, n, d) => {
     a.mesh.position.addScaledVector(n, d);
     a.shell = a.mesh.position.length() / Rs;
     a.dir.copy(a.mesh.position).normalize();
-    a.velT.addScaledVector(a.dir, -a.velT.dot(a.dir)).normalize();
+    a.velT.addScaledVector(a.dir, -a.velT.dot(a.dir));
+    if (a.velT.lengthSq() > 1e-8) a.velT.normalize();
   };
   for (let i = 0; i < asteroids.length; i++) {
     const a = asteroids[i];
@@ -3004,73 +3258,139 @@ function collideAsteroids() {              // quicam em 3D (massa pelo volume); 
     for (let j = i + 1; j < asteroids.length; j++) {
       const b = asteroids[j];
       if (b.grow < 0.55) continue;
-      const sum = (ctx.astRadius(a) + ctx.astRadius(b)) * 0.94;
+      // Janela de graça entre fragmentos irmãos recém-fraturados para evitar colisões fantasma
+      if (a.fragGroup && a.fragGroup === b.fragGroup && ctx.state.time < a.fragGraceUntil && ctx.state.time < b.fragGraceUntil) continue;
+      const ra = Math.max(0.06, ctx.astRadius(a)), rb = Math.max(0.06, ctx.astRadius(b));
+      const sum = (ra + rb) * 0.94;
       _hn.copy(b.mesh.position).sub(a.mesh.position);
       const d2 = _hn.lengthSq();
       if (d2 >= sum * sum || d2 < 1e-8) continue;
       const d = Math.sqrt(d2); _hn.divideScalar(d);
-      const ma = Math.pow(ctx.astRadius(a), 3), mb = Math.pow(ctx.astRadius(b), 3), wa = mb / (ma + mb), wb = ma / (ma + mb);
-      vel(a, _ha); vel(b, _hb);
+      const ma = ra * ra * ra, mb = rb * rb * rb, wa = mb / (ma + mb), wb = ma / (ma + mb);
+      getAsteroidVel(a, _ha, spd, Rs);
+      getAsteroidVel(b, _hb, spd, Rs);
       const closing = _ha.dot(_hn) - _hb.dot(_hn);
       move(a, _hn, -(sum - d) * wa); move(b, _hn, (sum - d) * wb);
-      if (closing <= 0) { unbind(a, -1); unbind(b, 1); continue; }
-      const vt = _ha.clone().sub(_hb).addScaledVector(_hn, -closing);   // parte de raspão
-      const tq = _hn.clone().cross(vt).negate();
-      twist(a, tq, wb / ctx.astRadius(a)); twist(b, tq, wa / ctx.astRadius(b));
-      _ha.addScaledVector(vt, -0.2 * wa); _hb.addScaledVector(vt, 0.2 * wb);   // atrito
-      apply(a, _ha.addScaledVector(_hn, -(1 + AST_BOUNCE) * closing * wa));
-      apply(b, _hb.addScaledVector(_hn, (1 + AST_BOUNCE) * closing * wb));
-      unbind(a, -1); unbind(b, 1);
+      if (closing <= 0) { a.bound = false; b.bound = false; continue; }
+      _hvt.copy(_ha).sub(_hb).addScaledVector(_hn, -closing);   // componente tangencial de raspão
+      _htq.crossVectors(_hn, _hvt).negate();
+      // Rocha menor recebe proporcionalmente muito mais impulso angular (wa maior quando a < b)
+      addAsteroidTorque(a, _htq, (wa * 0.8) / ra);
+      addAsteroidTorque(b, _htq, (wb * 0.8) / rb);
+      // Impulso linear e tangencial de contato (sem atrito artificial no vácuo após o choque)
+      _ha.addScaledVector(_hvt, -0.2 * wa).addScaledVector(_hn, -(1 + AST_BOUNCE) * closing * wa);
+      _hb.addScaledVector(_hvt, 0.2 * wb).addScaledVector(_hn, (1 + AST_BOUNCE) * closing * wb);
+      setAsteroidVel(a, _ha, spd, Rs);
+      setAsteroidVel(b, _hb, spd, Rs);
+      a.bound = false; b.bound = false;
       if (ctx.state.mode === 'playing') {
-        bumpDamage(a, closing * 2 * wa, _hn, -1);   // wa = peso relativo do OUTRO
+        bumpDamage(a, closing * 2 * wa, _hn, -1);   // wa = peso relativo do outro corpo
         bumpDamage(b, closing * 2 * wb, _hn, 1);
       }
       if (closing > 1 && ctx.state.time - (a.bumpT || -9) > 0.3 && ctx.state.time - (b.bumpT || -9) > 0.3) {
         a.bumpT = b.bumpT = ctx.state.time;
-        const p = _ha.copy(a.mesh.position).lerp(b.mesh.position, 0.5);
-        const gv = a.velT.clone().multiplyScalar(a.w * spd * a.shell * Rs)
-          .add(b.velT.clone().multiplyScalar(b.w * spd * b.shell * Rs)).multiplyScalar(0.5);
-        puff(p, Math.min(ctx.astRadius(a), ctx.astRadius(b)) * 1.2, gv);
-        for (let k = 0; k < 6; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-4, 4), ctx.rnd(-3, 5), ctx.rnd(-4, 4), ctx.rnd(0.15, 0.4), ctx.rnd(0.5, 1.2), 0.85, 0.8, 0.62, 0.12, 1.0);
+        _ha.copy(a.mesh.position).lerp(b.mesh.position, 0.5);
+        getAsteroidVel(a, _hgv, spd, Rs);
+        getAsteroidVel(b, _hvb, spd, Rs);
+        _hgv.add(_hvb).multiplyScalar(0.5);
+        puff(_ha, Math.min(ra, rb) * 1.15, _hgv, _hn);
+        const sCnt = low ? 3 : 6;
+        for (let k = 0; k < sCnt; k++) {
+          emitParticle(_ha.x, _ha.y, _ha.z, ctx.rnd(-4.5, 4.5), ctx.rnd(-4, 4.5), ctx.rnd(-4.5, 4.5),
+            ctx.rnd(0.14, 0.38), ctx.rnd(0.45, 1.05), 0.72, 0.84, 0.94, 0.0, 0.14);
+        }
       }
     }
   }
   breakBumped();
 }
-// soma giro à pedra: tq vem no espaço do mundo e é convertido para o eixo local (zero alocações)
+// Compatibilidade: encaminha torque para addAsteroidTorque (zero alocações)
 function twist(a, tq, gain) {
-  _twQ.copy(a.mesh.quaternion).invert();
-  _twD.copy(tq).applyQuaternion(_twQ).multiplyScalar(gain * 0.8);
-  _twW.copy(a.axis).multiplyScalar(a.spin).add(_twD);
-  const l = _twW.length();
-  if (l < 1e-5) return;
-  a.axis.copy(_twW).divideScalar(l); a.spin = Math.min(6, l);
+  addAsteroidTorque(a, tq, gain * 0.8);
 }
 // dano de batida conforme a força sentida (velocidade × peso do outro); 0,3 s de proteção
 function bumpDamage(a, force, n, sg) {
   if (force <= 1.1 || a.hp <= 0 || ctx.state.time - (a.dmgT === undefined ? -9 : a.dmgT) < 0.3) return;
   a.dmgT = ctx.state.time; a.hp -= force > 4 ? 2 : 1; a.flash = 1;
-  a.hitDir = n.clone().multiplyScalar(sg);
+  a.hitDir.copy(n).multiplyScalar(sg);
+  a.hasHitDir = true;
 }
-// quebra os que ficaram sem vida (depois do laço, para não mexer na lista durante as colisões): sem pontos
+// quebra os que ficaram sem vida (depois do laço, sem alocar array temporário nem perder inércia)
 function breakBumped() {
-  for (const a of asteroids.filter((o) => o.hp <= 0)) {
-    const T0 = AST_TIERS[a.tier] || AST_TIERS.med;
-    const dir0 = a.dir.clone(), vel0 = a.velT.clone(), rad0 = a.radius, shell0 = a.shell, vr0 = a.vr, w0 = a.w, hit0 = a.hitDir;
-    scoreRock(a);
-    removeAsteroid(asteroids.indexOf(a), true, hit0);
-    if (!T0.next) continue;
-    splitAsteroid(dir0, vel0, rad0, T0.next, shell0, vr0, w0, hit0);
+  _brokenList.length = 0;
+  for (let i = 0; i < asteroids.length; i++) {
+    if (asteroids[i].hp <= 0) _brokenList.push(asteroids[i]);
   }
+  if (!_brokenList.length) return;
+  const Rs = ctx.shellR(), spd = Math.max(0.05, ctx.astRate() * ctx.state.slow);
+  for (let k = 0; k < _brokenList.length; k++) {
+    const a = _brokenList[k];
+    const idx = asteroids.indexOf(a);
+    if (idx < 0) continue;
+    const T0 = AST_TIERS[a.tier] || AST_TIERS.med;
+    const rad0 = a.radius, shell0 = a.shell, vr0 = a.vr, w0 = a.w;
+    _splitParent.pos.copy(a.mesh.position);
+    _splitParent.dir.copy(a.dir);
+    _splitParent.velT.copy(a.velT);
+    _splitParent.rad = Math.max(0.06, ctx.astRadius(a));
+    getAsteroidVel(a, _splitParent.velWorld, spd, Rs);
+    _splitParent.omega.copy(a.omega);
+    _splitParent.quat.copy(a.mesh.quaternion);
+    const hasHit = !!a.hasHitDir && a.hitDir.lengthSq() > 1e-6;
+    if (hasHit) _hitDirBuf.copy(a.hitDir);
+    scoreRock(a);
+    removeAsteroid(idx, true, hasHit ? _hitDirBuf : null);
+    if (!T0.next) continue;
+    splitAsteroid(_splitParent.dir, _splitParent.velT, rad0, T0.next, shell0, vr0, w0, hasHit ? _hitDirBuf : null, _splitParent);
+  }
+  _brokenList.length = 0;
 }
 
-function hitAsteroid(j, hx, hy, hz) {
+function hitAsteroid(j, hx, hy, hz, ivx, ivy, ivz, impulseMul) {
   const a = asteroids[j];
-  a.hp -= 1; a.flash = 1;
-  _impPush.set(a.mesh.position.x - hx, a.mesh.position.y - hy, a.mesh.position.z - hz);
+  if (!a) return;
+  const Rs = ctx.shellR(), spd = Math.max(0.05, ctx.astRate() * ctx.state.slow);
+  // Direção unitária do impacto (usa velocidade do projétil se fornecida, ou fallback center - hit)
+  let hasImp = false;
+  if (ivx !== undefined && ivy !== undefined && ivz !== undefined) {
+    const il2 = ivx * ivx + ivy * ivy + ivz * ivz;
+    if (il2 > 1e-8) { _impUnit.set(ivx, ivy, ivz).divideScalar(Math.sqrt(il2)); hasImp = true; }
+  }
+  if (!hasImp) {
+    _impUnit.set(a.mesh.position.x - hx, a.mesh.position.y - hy, a.mesh.position.z - hz);
+    if (_impUnit.lengthSq() > 1e-8) { _impUnit.normalize(); hasImp = true; }
+  }
+  // Massa proporcional ao cubo do raio (m ∝ r³) e recuo extra por ejeção (DART: Δp = (1 + β)·p)
+  const ra = Math.max(0.06, ctx.astRadius(a));
+  const rRef = Math.max(0.06, AST_TIERS.med.r * ctx.view.obj * ctx.wscale());
+  const mNorm = Math.max(0.08, Math.pow(ra / rRef, 3));
+  const impScale = impulseMul !== undefined ? impulseMul : 1.0;
+  const dv = hasImp
+    ? Math.min(PHYSICS_CFG.maxImpactDv, (PHYSICS_CFG.laserImpulse * impScale * (1 + PHYSICS_CFG.ejectaBeta)) / mNorm)
+    : 0;
+  // Braço de alavanca e torque fora do centro de massa (r × F)
+  _impLever.set(hx - a.mesh.position.x, hy - a.mesh.position.y, hz - a.mesh.position.z);
+  let tGain = 0;
+  if (hasImp && _impLever.lengthSq() > 1e-8) {
+    _impTorque.crossVectors(_impLever, _impUnit);
+    tGain = (PHYSICS_CFG.torqueGain * impScale) / (ra * Math.max(0.22, mNorm * 0.85));
+  } else {
+    _impTorque.set(0, 0, 0);
+  }
+  a.hp -= 1; a.flash = 1; a.hitCount = (a.hitCount || 0) + 1;
   if (a.hp <= 0) {
     const T0 = AST_TIERS[a.tier] || AST_TIERS.med;
-    const dir0 = a.dir.clone(), vel0 = a.velT.clone(), rad0 = a.radius, shell0 = a.shell;
+    const rad0 = a.radius, shell0 = a.shell, vr0 = a.vr, w0 = a.w;
+    // Transfere fração do impulso/torque fatal ao corpo pai antes de removê-lo
+    _splitParent.pos.copy(a.mesh.position);
+    _splitParent.dir.copy(a.dir);
+    _splitParent.velT.copy(a.velT);
+    _splitParent.rad = ra;
+    getAsteroidVel(a, _splitParent.velWorld, spd, Rs);
+    if (hasImp && dv > 0) _splitParent.velWorld.addScaledVector(_impUnit, dv * PHYSICS_CFG.killTransfer);
+    if (tGain > 0) addAsteroidTorque(a, _impTorque, tGain * PHYSICS_CFG.killTransfer);
+    _splitParent.omega.copy(a.omega);
+    _splitParent.quat.copy(a.mesh.quaternion);
     ctx.state.combo = Math.min(20, ctx.state.combo + 1);
     ctx.state.comboT = 3.2;
     const gain = Math.round(T0.score * (1 + ctx.state.combo * 0.12));
@@ -3081,22 +3401,27 @@ function hitAsteroid(j, hx, hy, hz) {
       ctx.addShake((T0 === AST_TIERS.big ? 0.35 : 0.25) + a.radius * 0.12, a.mesh.position);   // a bomba não vibra a tela
       if (T0 === AST_TIERS.big) ctx.triggerHitstop(VFX_CFG.hitstop.bigAst);
     }
-    _hitDirBuf.copy(_impPush);
-    const hasHit = _hitDirBuf.lengthSq() > 1e-4;
-    removeAsteroid(j, true, hasHit ? _hitDirBuf : null);
-    if (T0.next) splitAsteroid(dir0, vel0, rad0, T0.next, shell0, a.vr, a.w, hasHit ? _hitDirBuf : null);
+    _hitDirBuf.copy(_impUnit);
+    removeAsteroid(j, true, hasImp ? _hitDirBuf : null);
+    if (T0.next) splitAsteroid(_splitParent.dir, _splitParent.velT, rad0, T0.next, shell0, vr0, w0, hasHitSafe(hasImp, _hitDirBuf), _splitParent);
   } else {
-    unbind(a);
+    // Desprende da casca sem salto radial aleatório (conservação de momento)
+    a.bound = false;
+    getAsteroidVel(a, _astVelA, spd, Rs);
+    if (hasImp && dv > 0) {
+      _astVelA.addScaledVector(_impUnit, dv);
+      setAsteroidVel(a, _astVelA, spd, Rs);
+    }
+    if (tGain > 0) addAsteroidTorque(a, _impTorque, tGain);
     Sound.pickup(ctx.panFromWorld(a.mesh.position));
     _hitDirBuf.set(hx, hy, hz);
-    spawnThermalFlash(_hitDirBuf, Math.max(0.45, a.radius * 0.9), 0.65);
-    const sparkCnt = ctx.qScale <= VFX_CFG.impact.qScaleLow ? 3 : 5;
-    for (let k = 0; k < sparkCnt; k++) {
-      emitParticle(hx, hy, hz, ctx.rnd(-5.5, 5.5), ctx.rnd(-5, 5.5), ctx.rnd(-5.5, 5.5),
-        ctx.rnd(0.10, 0.26), ctx.rnd(0.42, 0.95), 0.80, 0.95, 1.0, 0.0, 0.45);
-    }
+    spawnThermalFlash(_hitDirBuf, Math.max(0.42, a.radius * 0.85), 0.68);
+    _impBack.copy(hasImp ? _impUnit : a.dir).negate();
+    // Ejeção reversa (DART) e desprendimento "rubble pile" em asteroides grandes
+    emitEjectaPlume(_hitDirBuf, _impBack, _astVelA, ra, a.tier === 'big' || a.maxHp >= 3, a.hitCount);
   }
 }
+function hasHitSafe(flag, v) { return flag ? v : null; }
 
 // fração (0..1) do trajeto p → p+d em que ele entra na esfera (c, r); -1 se não toca
 const _sc = new T.Vector3(), _st = new T.Vector3(), _sr = new T.Vector3();
@@ -3145,9 +3470,10 @@ function updateBullets(dt) {
     }
     if (hit >= 0) {
       kill();
-      const p = asteroids[hit].mesh.position;
-      for (let k = 0; k < 6; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-4, 4), ctx.rnd(-3, 5), ctx.rnd(-4, 4), ctx.rnd(0.15, 0.45), ctx.rnd(0.6, 1.4), 1.0, 0.85, 0.55, 0.1, 2);
-      hitAsteroid(hit, p.x, p.y, p.z);
+      const a = asteroids[hit];
+      const aR = Math.max(0.05, a.radius * a.grow * ctx.limitSizeF(a.shell, a.radius) * 0.95);
+      computeSurfaceHit(b.pos, d, best, a.mesh.position, aR, _hitSurface);
+      hitAsteroid(hit, _hitSurface.x, _hitSurface.y, _hitSurface.z, b.vel.x, b.vel.y, b.vel.z, 1.0);
       continue;
     }
     b.pos.add(d); b.mesh.position.copy(b.pos);
@@ -3353,6 +3679,7 @@ function updateRipples() {
     fireBossSeeker,
     fireBullet,
     fireMissile,
+    getAsteroidVel,
     getGrainCount,
     getParticleCount,
     getVfxCounts,

@@ -580,23 +580,22 @@ function pollPad() {
     showPadToast('🎮 CONECTADO · ' + formatPadName(pad.id), false);
   }
 
-  // Mapeamento original dos eixos:
-  // Analógico esquerdo (eixo 0): rolagem 360° (rx / roll)
-  // Analógico esquerdo (eixo 1): aceleração / freio (ay / throttle)
+  // Mapeamento dos analógicos (espelhando #stick esquerdo e #cross direito):
+  // Analógico esquerdo (eixo 0): girar no eixo em relação ao bico (rx / roll)
+  // Analógico esquerdo (eixo 1): subir / descer o bico (ry / pitch, respeita invY)
   radialStick(readAxis(g, 0), readAxis(g, 1), _ls);
   pad.rx = _ls.x;
-  pad.ay = -_ls.y;
+  pad.ry = -_ls.y;
 
-  // Analógico direito (eixo 3): inclinação 360° invertida (ry / pitch, respeita invY em freeFlight/applyCamMode)
+  // Analógico direito (eixo 2): leme / guinada (ax / yaw via -ctx.pad.ax)
+  // Analógico direito (eixo 3): aceleração (cima) / freio (baixo) (ay / throttle)
   radialStick(readAxis(g, 2), readAxis(g, 3), _rs);
-  pad.ry = -_rs.y;
-
-  // D-pad (botões 14/15): leme / guinada (ax / yaw via -ctx.pad.ax)
   const dUp = readBtn(g, 12) > 0.5 ? 1 : 0;
   const dDown = readBtn(g, 13) > 0.5 ? 1 : 0;
   const dLeft = readBtn(g, 14) > 0.5 ? 1 : 0;
   const dRight = readBtn(g, 15) > 0.5 ? 1 : 0;
-  pad.ax = dRight - dLeft;
+  pad.ax = ctx.clamp(_rs.x + (dRight - dLeft), -1, 1);
+  pad.ay = -_rs.y;
   pad.left = 0;
   pad.right = 0;
   pad.yl = 0;

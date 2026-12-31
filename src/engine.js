@@ -3181,17 +3181,27 @@ function update(dt) {
   try { localStorage.removeItem('orbita_formato'); } catch (e) {}
   ['tiltBtn', 'invBtn', 'padBtn'].forEach((id) => { const el = document.getElementById(id); if (el) box.appendChild(el); });
   const fsBtn = document.getElementById('fsBtn');
+  const authFsBtn = document.getElementById('authFsBtn');
+  const menuFsBtn = document.getElementById('menuFsBtn');
+  const fsCornerBtns = [authFsBtn, menuFsBtn].filter(Boolean);
   const fsAtivo = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
   let fsResizeTimer = 0;
   let fsErrTimer = 0;
   const fsSync = (doResize) => {
     const ativo = fsAtivo();
+    const lbl = ativo ? 'Sair da tela cheia' : 'Entrar em tela cheia';
     document.body.classList.toggle('fs', ativo);
     if (fsBtn) {
       clearTimeout(fsErrTimer);
       fsBtn.textContent = ativo ? '⛶ SAIR DA TELA CHEIA' : '⛶ TELA CHEIA';
       fsBtn.setAttribute('aria-pressed', String(ativo));
-      fsBtn.title = ativo ? 'Sair da tela cheia' : 'Entrar em tela cheia';
+      fsBtn.title = lbl;
+    }
+    for (let i = 0; i < fsCornerBtns.length; i++) {
+      const b = fsCornerBtns[i];
+      b.setAttribute('aria-pressed', String(ativo));
+      b.title = lbl;
+      b.setAttribute('aria-label', lbl);
     }
     if (doResize) {
       ctx.resize();
@@ -3200,12 +3210,16 @@ function update(dt) {
     }
   };
   const fsFalhou = () => {
-    if (!fsBtn) return;
-    fsBtn.textContent = '⛶ TELA CHEIA INDISPONÍVEL';
+    if (fsBtn) fsBtn.textContent = '⛶ TELA CHEIA INDISPONÍVEL';
+    for (let i = 0; i < fsCornerBtns.length; i++) {
+      fsCornerBtns[i].title = 'Tela cheia indisponível';
+      fsCornerBtns[i].setAttribute('aria-label', 'Tela cheia indisponível');
+    }
     clearTimeout(fsErrTimer);
     fsErrTimer = setTimeout(() => fsSync(false), 2200);
   };
-  const toggleFullscreen = () => {
+  const toggleFullscreen = (ev) => {
+    if (ev && ev.currentTarget && typeof ev.currentTarget.blur === 'function') ev.currentTarget.blur();
     if (fsBtn) fsBtn.blur();
     try {
       if (fsAtivo()) {
@@ -3225,6 +3239,9 @@ function update(dt) {
     }
   };
   if (fsBtn) fsBtn.addEventListener('click', toggleFullscreen);
+  for (let i = 0; i < fsCornerBtns.length; i++) {
+    fsCornerBtns[i].addEventListener('click', toggleFullscreen);
+  }
   ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => document.addEventListener(ev, () => fsSync(true)));
   fsSync(false);
   // ---- atmosfera (só visual): mais concentrada no buraco negro e dissipando suavemente até a casca-limite externa
@@ -3482,7 +3499,7 @@ function syncPilotChip(prof) {
   const chip = document.getElementById('pilotChip');
   if (!chip) return;
   if (!prof) {
-    chip.textContent = 'PILOTO · CONVIDADO';
+    chip.textContent = 'PILOTO CONVIDADO';
     return;
   }
   const sym = prof.gender === 'F' ? '♀' : '♂';

@@ -178,8 +178,12 @@
   </div>
 </div>
 
-<!-- auth gate overlay (v22) -->
+<!-- auth gate overlay (v22/v23) -->
 <div id="authGate" class="overlay" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <button type="button" id="authFsBtn" class="btn fs-corner-btn" aria-pressed="false" title="Entrar em tela cheia" aria-label="Entrar em tela cheia" data-ui="click">
+    <svg class="icon-expand" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H4a1 1 0 0 0-1 1v4"/><path d="M16 3h4a1 1 0 0 1 1 1v4"/><path d="M3 16v4a1 1 0 0 0 1 1h4"/><path d="M21 16v4a1 1 0 0 1-1 1h-4"/></svg>
+    <svg class="icon-collapse" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h4a1 1 0 0 1 1 1v4"/><path d="M20 14h-4a1 1 0 0 0-1 1v4"/><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M15 4v4a1 1 0 0 0 1 1h4"/></svg>
+  </button>
   <div class="sheet auth-sheet">
     <div class="badge">ACESSO DE PILOTO</div>
     <h1 class="title" id="authTitle">ÓRBITA NEON</h1>
@@ -239,9 +243,9 @@
       <button type="submit" id="authSubmitBtn" class="btn btn-start auth-submit" data-ui="manual">Entrar</button>
     </form>
     <div class="auth-guest-wrap">
-      <button type="button" id="authGuestToggleBtn" class="btn ghost auth-guest-toggle" aria-expanded="false" data-ui="click">Acesso convidado / PIN</button>
+      <button type="button" id="authGuestToggleBtn" class="btn ghost auth-guest-toggle" aria-expanded="false" data-ui="click">Acesso por PIN</button>
       <div id="authGuestBox" class="auth-guest-box hidden">
-        <input id="authPinInput" class="auth-input auth-pin" type="text" inputmode="numeric" maxlength="8" placeholder="PIN 2027 (opcional)" aria-label="PIN de acesso convidado">
+        <input id="authPinInput" class="auth-input auth-pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" aria-label="PIN de acesso">
         <button type="button" id="authGuestBtn" class="btn auth-guest-go" data-ui="manual">Entrar</button>
       </div>
     </div>
@@ -250,6 +254,10 @@
 
 <!-- start overlay -->
 <div id="menu" class="overlay hidden">
+  <button type="button" id="menuFsBtn" class="btn fs-corner-btn" aria-pressed="false" title="Entrar em tela cheia" aria-label="Entrar em tela cheia" data-ui="click">
+    <svg class="icon-expand" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H4a1 1 0 0 0-1 1v4"/><path d="M16 3h4a1 1 0 0 1 1 1v4"/><path d="M3 16v4a1 1 0 0 0 1 1h4"/><path d="M21 16v4a1 1 0 0 1-1 1h-4"/></svg>
+    <svg class="icon-collapse" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h4a1 1 0 0 1 1 1v4"/><path d="M20 14h-4a1 1 0 0 0-1 1v4"/><path d="M9 4v4a1 1 0 0 1-1 1H4"/><path d="M15 4v4a1 1 0 0 0 1 1h4"/></svg>
+  </button>
   <div class="sheet">
     <div class="badge">MISSÃO ORBITAL</div>
     <h1 class="title">ÓRBITA NEON</h1>
@@ -261,7 +269,7 @@
     </div>
     <div class="best">RECORDE&nbsp;&nbsp;<b id="bestMenu">000000</b></div>
     <div class="pilot-bar" id="pilotBar">
-      <span id="pilotChip" class="pilot-chip">PILOTO · CONVIDADO</span>
+      <span id="pilotChip" class="pilot-chip">PILOTO CONVIDADO</span>
       <button type="button" id="menuLogoutBtn" class="btn btn-cancel auth-logout-mini" data-ui="cancel">Sair</button>
     </div>
     <p style="margin:14px 0 0;font-size:11px;opacity:.65">© 2026 Lucas Capatto. Todos os direitos reservados.</p>

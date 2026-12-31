@@ -1,11 +1,10 @@
 // Órbita Neon — Módulo de autenticação Firebase Auth (E-mail/Senha), perfil Firestore
-// (players/{uid}), seletor de piloto (M/F) e fallback local de convidado / PIN 2027 (v22).
+// (players/{uid}), seletor de piloto (M/F) e acesso por PIN validado no servidor (v23).
 
 import { FIREBASE_CONFIG, FIRESTORE_DATABASE_ID } from './firebase-config.js';
 
 const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebasejs/11.6.1';
 const SDK_LOAD_TIMEOUT_MS = 4500;
-const GUEST_PIN_CODE = '2027';
 const MAX_SCORE = 999999;
 const MAX_MATCH_TIME = 3600;
 const EMAIL_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
@@ -45,7 +44,7 @@ function mapAuthError(err) {
     case 'auth/too-many-requests':
       return 'Muitas tentativas. Aguarde um instante ou use o modo convidado.';
     case 'auth/network-request-failed':
-      return 'Sem conexão com o servidor. Use o Acesso convidado / PIN 2027.';
+      return 'Sem conexão com o servidor. Use o Acesso por PIN.';
     case 'auth/operation-not-allowed':
       return 'Login por e-mail ainda não está liberado no servidor.';
     case 'auth/user-disabled':
@@ -247,6 +246,7 @@ export function createAuthManager({ Sound, triggerUiFx, onSessionReady, onProfil
     clearFieldErrors();
     setMessage('');
     if (passInput) passInput.value = '';
+    if (pinInput) pinInput.value = '';
     setTab('login');
     if (gate) {
       gate.classList.remove('hidden');
@@ -291,7 +291,7 @@ export function createAuthManager({ Sound, triggerUiFx, onSessionReady, onProfil
             if (gateOpen) closeGateWithFade(null);
             if (onSessionReady) onSessionReady(profile);
           } catch (err) {
-            setMessage('Sessão detectada, mas offline. Use Acesso convidado / PIN 2027.', true);
+            setMessage('Sessão detectada, mas offline. Use Acesso por PIN.', true);
           }
         });
         return fb;
@@ -435,7 +435,7 @@ export function createAuthManager({ Sound, triggerUiFx, onSessionReady, onProfil
       const ready = await ensureFirebaseSdk();
       if (!ready) {
         if (guestBox) guestBox.classList.remove('hidden');
-        setMessage('Servidor de login indisponível offline. Use Acesso convidado / PIN 2027.');
+        setMessage('Servidor de login indisponível offline. Use Acesso por PIN.');
         playUiError();
         return;
       }
@@ -470,31 +470,58 @@ export function createAuthManager({ Sound, triggerUiFx, onSessionReady, onProfil
     }
   }
 
-  function enterGuest(rawPin) {
+  async function enterGuest(rawPin) {
+    if (busy) return false;
     clearFieldErrors();
     setMessage('');
     const pin = String(rawPin !== undefined ? rawPin : (pinInput ? pinInput.value : '')).trim();
-    if (pin && pin !== GUEST_PIN_CODE) {
+    if (!pin) {
       if (guestBox) guestBox.classList.remove('hidden');
       if (pinInput) pinInput.classList.add('is-error');
-      setMessage('PIN inválido. Use 2027 ou deixe em branco para entrar como convidado.');
+      setMessage('PIN inválido');
       playUiError();
       return false;
     }
 
-    const local = readLocalBest();
-    profile = {
-      mode: 'guest',
-      uid: null,
-      email: '',
-      displayName: pin === GUEST_PIN_CODE ? 'PILOTO 2027' : 'CONVIDADO',
-      gender,
-      bestScore: local.bestScore,
-      bestTime: local.bestTime,
-    };
-    closeGateWithFade(guestBtn);
-    if (onSessionReady) onSessionReady(profile);
-    return true;
+    setBusy(true);
+    try {
+      const res = await fetch('./api/pin-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || data.ok !== true) {
+        if (guestBox) guestBox.classList.remove('hidden');
+        if (pinInput) pinInput.classList.add('is-error');
+        setMessage('PIN inválido');
+        playUiError();
+        return false;
+      }
+
+      if (pinInput) pinInput.value = '';
+      const local = readLocalBest();
+      profile = {
+        mode: 'guest',
+        uid: null,
+        email: '',
+        displayName: String(data.label || 'PILOTO CONVIDADO'),
+        gender,
+        bestScore: local.bestScore,
+        bestTime: local.bestTime,
+      };
+      closeGateWithFade(guestBtn);
+      if (onSessionReady) onSessionReady(profile);
+      return true;
+    } catch (err) {
+      if (guestBox) guestBox.classList.remove('hidden');
+      if (pinInput) pinInput.classList.add('is-error');
+      setMessage('PIN inválido');
+      playUiError();
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function recordMatchResult({ score, timeSec, isTutorial }) {
@@ -583,7 +610,7 @@ export function createAuthManager({ Sound, triggerUiFx, onSessionReady, onProfil
   ensureFirebaseSdk().then((ready) => {
     if (!ready && gateOpen && !profile && msgEl && !msgEl.textContent) {
       if (guestBox) guestBox.classList.remove('hidden');
-      setMessage('Modo offline detectado. Use Acesso convidado / PIN 2027.', true);
+      setMessage('Modo offline detectado. Use Acesso por PIN.', true);
     }
   });
 

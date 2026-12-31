@@ -369,8 +369,12 @@ function autoReturn(dt, r, Rs) {
 }
 /* ---------- pilotos automáticos: órbita na casca atual e trava de direção num alvo ---------- */
 const lockRange = () => ctx.aimRange() * 3;      // três vezes o alcance da mira/míssil
-const tgtObj = (t) => t.isBoss ? ctx.bossShip : t.mesh;
-const tgtAlive = (t) => t.isBoss ? bossState.active && bossState.hp > 0 : t.hp > 0 && ctx.asteroids.indexOf(t) >= 0;
+const tgtObj = (t) => t.isBoss ? ctx.bossShip : (t.isRemote ? ctx.remoteShip : t.mesh);
+const tgtAlive = (t) => t.isBoss
+  ? (bossState.active && bossState.hp > 0)
+  : (t.isRemote
+    ? !!(mpMgr && mpMgr.isInMatch() && ctx.remoteShip && ctx.remoteShip.visible && !mpMgr.getPeer().dead)
+    : (t.hp > 0 && ctx.asteroids.indexOf(t) >= 0));
 const _lk = new T.Vector3();
 function lockCandidate() {                    // o que está mais perto da linha do bico
   let best = null, bs = Math.cos(0.25);       // cone de ~14°
@@ -381,9 +385,10 @@ function lockCandidate() {                    // o que está mais perto da linha
     const c = _lk.dot(shipState.fwd) / d;
     const k = clamp(-shipState.pos.dot(_lk) / (d * d), 0, 1);
     if (_lk.multiplyScalar(k).add(shipState.pos).length() < state.R * view.ns) return;   // atrás do buraco negro
-    const score = t.isBoss ? c + 0.02 : c;     // o inimigo tem preferência
+    const score = (t.isBoss || t.isRemote) ? c + 0.03 : c;     // inimigo/oponente têm preferência
     if (score > bs) { bs = score; best = t; }
   };
+  if (syncRemoteTarget()) look(remoteTarget);
   if (bossState.active) look(bossState);
   for (const a of ctx.asteroids) if (a.grow >= 0.4) look(a);
   return best;
@@ -413,6 +418,7 @@ function attackCandidate() {
     if (_lk.multiplyScalar(k).add(shipState.pos).length() < state.R * view.ns) return;   // atrás do buraco negro
     bd = d; best = t;
   };
+  if (syncRemoteTarget()) look(remoteTarget);
   if (bossState.active) look(bossState);
   for (const a of ctx.asteroids) if (a.grow >= 0.4) look(a);
   return best;
@@ -426,7 +432,7 @@ function attackSpeed(dt, speedMax) {
   const bolt = Math.max(1e-3, ctx.boltW() * Rs + Math.max(0, s.velocity.dot(s.fwd)));
   let fly = p.distanceTo(s.pos) / bolt;
   for (let i = 0; i < 2; i++) { _lkAim.copy(p).addScaledVector(_lkVel, fly); fly = _lkAim.distanceTo(s.pos) / bolt; }
-  const rad = t.isBoss ? t.radius : astRadius(t);
+  const rad = (t.isBoss || t.isRemote) ? t.radius : astRadius(t);
   const d = p.distanceTo(s.pos), ideal = rad + 10 * shipHalf();
   s.lockRad = rad;
   _lkTmp.copy(_lkAim).sub(s.pos).normalize();
@@ -451,8 +457,8 @@ function attackFire(dt) {
     ctx.useBomb(); s.apBomba = state.time; toast('IA', 'BOMBA');
     if (!tgtAlive(s.lockT)) return;
   }
-  // míssil: alvo à frente e distante, ou o inimigo
-  if (state.missileCD <= 0 && s.lockTime > 0.6 && s.lockErr < 0.3 && (s.lockT.isBoss || d > ctx.aimRange() * 0.5)) { ctx.fireMissile(); s.apMissil = state.time; }
+  // míssil: alvo à frente e distante, ou o inimigo/adversário
+  if (state.missileCD <= 0 && s.lockTime > 0.6 && s.lockErr < 0.3 && (s.lockT.isBoss || s.lockT.isRemote || d > ctx.aimRange() * 0.5)) { ctx.fireMissile(); s.apMissil = state.time; }
   // bipe: quanto mais alinhado, mais rápido e agudo
   if (state.sensors !== false && !s.lockFiring && (s.bipT = (s.bipT || 0) - dt) <= 0) {
     const e = Math.min(1, s.lockErr);
@@ -474,6 +480,7 @@ function nearestTarget(skip) {                // o alvo visível mais próximo, 
     if (_lk.multiplyScalar(k).add(shipState.pos).length() < state.R * view.ns) return;   // atrás do buraco negro
     bd = d; best = t;
   };
+  if (syncRemoteTarget()) look(remoteTarget);
   if (bossState.active && bossState.hp > 0) look(bossState);
   for (const a of ctx.asteroids) if (a.grow >= 0.4 && a.hp > 0) look(a);
   return best;
@@ -500,7 +507,7 @@ function cycleTarget() {
   const next = nearestTarget(s.lockT);
   if (!next) { toggleLock(); return; }
   s.attackOn = true; s.chase = false; s.orbit = 0; engage(next);
-  toast('ALVO', next.isBoss ? 'NAVE INIMIGA' : 'PRÓXIMO ALVO');
+  toast('ALVO', next.isRemote ? 'ADVERSÁRIO' : (next.isBoss ? 'NAVE INIMIGA' : 'PRÓXIMO ALVO'));
 }
 // perseguição: o alvo mais centrado à frente do bico; só aponta e segue, sem usar armas
 function chaseCandidate() {
@@ -515,6 +522,7 @@ function chaseCandidate() {
     if (_lk.multiplyScalar(k).add(shipState.pos).length() < state.R * view.ns) return;   // atrás do buraco negro
     bc = c; best = t;
   };
+  if (syncRemoteTarget()) look(remoteTarget);
   if (bossState.active && bossState.hp > 0) look(bossState);
   for (const a of ctx.asteroids) if (a.grow >= 0.4 && a.hp > 0) look(a);
   return best;
@@ -826,6 +834,22 @@ function introState(p) {
   return { phi: phi, r: r, th: th };
 }
 
+// alvo remoto pré-alocado para Multiplayer Arena PvP (zero alocações por frame)
+const remoteTarget = {
+  isRemote: true,
+  mesh: null,
+  dir: new T.Vector3(1, 0, 0),
+  radius: 0.72,
+};
+function syncRemoteTarget() {
+  if (!(mpMgr && mpMgr.isInMatch() && ctx.remoteShip && ctx.remoteShip.visible)) return false;
+  if (mpMgr.getPeer().dead) return false;
+  remoteTarget.mesh = ctx.remoteShip;
+  remoteTarget.dir.copy(ctx.remoteShip.position).normalize();
+  remoteTarget.radius = 0.72 * wscale();
+  return true;
+}
+
 // estado da nave inimiga (chefe do nível 5): voa sobre a casca como a nave do jogador,
 // com inteligência própria (modo, plano, recursos e desgaste)
 const bossState = {
@@ -896,7 +920,7 @@ const ui = {
   bombBox: $('bombBox'), bombBar: $('bombBar'), bombVal: $('bombVal'), devInfo: $('devInfo'),
   menu: $('menu'), pause: $('pause'), over: $('over'),
   bestMenu: $('bestMenu'), finalScore: $('finalScore'), finalMass: $('finalMass'), finalBest: $('finalBest'), overText: $('overText'),
-  overBadge: $('overBadge'), overTitle: $('overTitle'),
+  overBadge: $('overBadge'), overTitle: $('overTitle'), overMenuBtn: $('overMenuBtn'), overMpStatus: $('overMpStatus'),
   muteBtn: $('muteBtn'),
 };
 ui.bestMenu.textContent = fmtScore(state.best);
@@ -924,6 +948,7 @@ function setMode(mode) {
   ui.pause.classList.toggle('hidden', mode !== 'paused');
   { const pb = document.getElementById('pauseBtn'); if (pb) pb.textContent = mode === 'paused' ? '▶' : 'II'; }
   ui.over.classList.toggle('hidden', mode !== 'over');
+  if (mode === 'over' && typeof aimG !== 'undefined' && aimG) aimG.clearRect(0, 0, hudW, hudH);
   { const ie = document.getElementById('info'); if (ie) ie.classList.add('hidden'); document.body.classList.remove('info-open'); }
   ctx.touchEl.classList.toggle('on', mode === 'playing');
   if (mode !== 'paused') ctx.setCfg(false);
@@ -1691,11 +1716,17 @@ function startVictoryDive() {
   Sound.setDrone(0.5);
 }
 
-function gameOver(kind) {                       // 'dead' (padrão) | 'win' | 'time'
+function gameOver(kind) {                       // 'dead' (padrão) | 'win' | 'time' | 'mp_win' | 'mp_lose'
   stopTutorialGuide();
-  const win = kind === 'win', timeout = kind === 'time';
+  const mpWin = kind === 'mp_win', mpLose = kind === 'mp_lose';
+  const isMpRoom = !!(mpMgr && (mpMgr.isInMatch() || mpMgr.isInRoom()));
+  const isMpEnd = mpWin || mpLose;
+  const win = kind === 'win' || mpWin, timeout = kind === 'time';
   shipState.alive = false;
-  if (mpMgr && mpMgr.isInMatch()) mpMgr.sendEvent('gameover', kind || 'dead');
+  if (mpMgr && mpMgr.isInMatch()) {
+    if (!mpWin) mpMgr.sendEvent('gameover', kind || 'dead');
+    mpMgr.markMatchEnded();
+  }
   if (state.score > state.best) {
     state.best = state.score;
     try { localStorage.setItem('horizonte_best', String(state.best)); } catch (e) {}
@@ -1707,7 +1738,19 @@ function gameOver(kind) {                       // 'dead' (padrão) | 'win' | 't
   ui.finalMass.textContent = Math.round(clamp(state.score / MAX_SCORE, 0, 1) * 100) + '%';
   ui.finalBest.textContent = fmtScore(state.best);
   ui.bestMenu.textContent = fmtScore(state.best);
-  if (win) {
+  ui.over.classList.toggle('over-win', win);
+  if (mpWin) {
+    const peerName = (mpMgr && mpMgr.getPeer().name) || 'ADVERSÁRIO';
+    ui.overBadge.textContent = 'ADVERSÁRIO DESTRUÍDO';
+    ui.overTitle.textContent = 'VITÓRIA';
+    ui.overText.innerHTML = 'Você derrotou <b>' + peerName + '</b> na arena em <b>' + fmtTime(state.run) + '</b>, com <b>' + Math.round(Math.max(0, state.hull)) + '% de casco</b> restante.';
+  } else if (mpLose) {
+    const peer = mpMgr ? mpMgr.getPeer() : null;
+    const peerHp = peer ? Math.round(clamp(peer.hull, 0, 100)) : 0;
+    ui.overBadge.textContent = 'NAVE DESTRUÍDA';
+    ui.overTitle.textContent = 'DERROTA';
+    ui.overText.innerHTML = 'Sua nave foi destruída na arena após <b>' + fmtTime(state.run) + '</b>. Adversário ficou com <b>' + peerHp + '% de casco</b>.';
+  } else if (win) {
     ui.overBadge.textContent = 'INIMIGO DESTRUÍDO';
     ui.overTitle.textContent = 'VITÓRIA';
     ui.overText.innerHTML = 'Você destruiu a <b>nave inimiga</b> no nível 5 em <b>' + fmtTime(state.run) + '</b>, com <b>' + Math.round(clamp(state.score / MAX_SCORE, 0, 1) * 100) + '% de aproximação</b> e <b>' + state.kills + '</b> alvos destruídos.';
@@ -1722,6 +1765,17 @@ function gameOver(kind) {                       // 'dead' (padrão) | 'win' | 't
       ? 'Você chegou a <b>' + Math.round(clamp(state.score / MAX_SCORE, 0, 1) * 100) + '% de aproximação</b> e destruiu <b>' + state.kills + '</b> asteroides antes de ser puxado para o horizonte de eventos.'
       : 'A nave foi puxada para o horizonte de eventos antes de destruir o primeiro asteroide.';
   }
+  const againEl = $('againBtn');
+  if (againEl) {
+    againEl.disabled = false;
+    againEl.textContent = (isMpEnd || isMpRoom) ? 'Revanche' : 'Jogar de novo';
+  }
+  if (ui.overMenuBtn) ui.overMenuBtn.classList.toggle('hidden', !(isMpEnd || isMpRoom));
+  if (ui.overMpStatus) {
+    const showSt = isMpEnd || isMpRoom;
+    ui.overMpStatus.classList.toggle('hidden', !showSt);
+    ui.overMpStatus.textContent = showSt ? 'Pronto para revanche na mesma sala' : '';
+  }
   setMode('over');
   ui.over.classList.add('pending');            // o quadro espera a tela escurecer
   scene3.kind = kind || 'dead';
@@ -1734,7 +1788,8 @@ function gameOver(kind) {                       // 'dead' (padrão) | 'win' | 't
     });
   };
   scene3.finish = null;
-  if (scene3.kind === 'dead') scene3.finish = () => show(1400);
+  if (isMpEnd) setTimeout(() => show(450), mpWin ? 0 : 900);
+  else if (scene3.kind === 'dead') scene3.finish = () => show(1400);
   else setTimeout(() => show(520), win ? 0 : 2000);
   Sound.setDrone(0.0);
   if (win) Sound.level(); else Sound.over();
@@ -1778,6 +1833,21 @@ function addScore(n) {
 /* ---------- mira (alvo do míssil) e disparo ---------- */
 function findTarget() {
   let best = null, bestScore = 1e9;
+  // Arena PvP: prioriza a nave adversária se estiver visível e sem oclusão
+  if (syncRemoteTarget()) {
+    _v3b.copy(ctx.remoteShip.position).project(ctx.camera);
+    if (Math.abs(_v3b.x) <= 0.98 && Math.abs(_v3b.y) <= 0.96 && _v3b.z <= 1) {
+      let occluded = false;
+      _v3c.copy(ctx.remoteShip.position).sub(ctx.camera.position);
+      const ll = _v3c.lengthSq();
+      const tcl = -ctx.camera.position.dot(_v3c) / Math.max(ll, 1e-6);
+      if (tcl > 0 && tcl < 1) {
+        _v3b.copy(ctx.camera.position).addScaledVector(_v3c, tcl);
+        if (_v3b.length() < state.R * view.ns * 1.04) occluded = true;
+      }
+      if (!occluded) return { a: remoteTarget };
+    }
+  }
   // considera a nave inimiga (chefe do nível 5) como alvo prioritário se estiver visível e sem oclusão
   if (bossState.active) {
     const angB = Math.acos(clamp(bossState.dir.dot(shipState.dir), -1, 1));
@@ -1947,6 +2017,7 @@ function drawChevronV(g, x, y, ang, size, lineW, color, glow) {
 
 function getTargetVelocity(t, out) {
   if (!t) return out.set(0, 0, 0);
+  if (t.isRemote) return out.set(0, 0, 0);
   if (t.isBoss) {
     const sp = Math.abs(bossState.vel || 0) * (bossState.alt || 1) * shellR() * slowF(ctx.bossShip.position);
     return out.copy(bossState.head).multiplyScalar(sp);
@@ -2064,7 +2135,7 @@ function drawAim(dt, playing) {
     const cand = tg && tg.a;
     if (cand) {
       const cObj = tgtObj(cand);
-      if (cand.isBoss || (cObj && cObj.position.distanceTo(ctx.ship.position) <= ctx.aimRange() * 1.45)) {
+      if (cand.isBoss || cand.isRemote || (cObj && cObj.position.distanceTo(ctx.ship.position) <= ctx.aimRange() * 1.45)) {
         activeTarget = cand;
       }
     }
@@ -2167,7 +2238,7 @@ function drawAim(dt, playing) {
     const rTgt = (isLocked ? 21 : 19) * u;
     const pipCol = onTarget ? '#5dff8a' : (lr.inRange ? '#48d8ff' : '#8a93ad');
     const tgtCol = isLocked
-      ? (activeTarget.isBoss ? '#ff4d5e' : '#5dff8a')
+      ? ((activeTarget.isBoss || activeTarget.isRemote) ? '#ff4d5e' : '#5dff8a')
       : (lr.inRange ? '#ff5a6a' : '#8a93ad');
 
     // Sensores extras do piloto automático (sem duplicar círculo do PIP)
@@ -2431,7 +2502,7 @@ function drawAim(dt, playing) {
     chA.visible = true; chA.x = ex; chA.y = ey; chA.angle = ang; chA.dist = distA; chA.stroke = lwA;
   }
 
-  // 5c) Parceiro Multiplayer 2P: marcador holográfico ou chevron em "V" verde-esmeralda
+  // 5c) Adversário Multiplayer Arena PvP 2P: marcador holográfico ou chevron em "V" vermelho neon
   if (playing && mpMgr && mpMgr.isInMatch() && ctx.remoteShip && ctx.remoteShip.visible) {
     const peer = mpMgr.getPeer();
     const label = peer.slot || (mpMgr.getState().mySlot === 'P1' ? 'P2' : 'P1');
@@ -2447,10 +2518,10 @@ function drawAim(dt, playing) {
       const px = (_arrN.x + 1) * 0.5 * W;
       const py = (1 - _arrN.y) * 0.5 * H;
       const dr = 10 * u;
-      g.strokeStyle = '#5dffb2';
-      g.lineWidth = 1.8 * u;
-      g.shadowColor = '#5dffb2';
-      g.shadowBlur = 8;
+      g.strokeStyle = '#ff3b5c';
+      g.lineWidth = 1.9 * u;
+      g.shadowColor = '#ff3b5c';
+      g.shadowBlur = 9;
       g.beginPath();
       g.moveTo(px, py - dr);
       g.lineTo(px + dr, py);
@@ -2458,7 +2529,7 @@ function drawAim(dt, playing) {
       g.lineTo(px - dr, py);
       g.closePath();
       g.stroke();
-      g.fillStyle = '#dfffef';
+      g.fillStyle = '#ffd6de';
       g.fillText(label, px, Math.max(padTop + 10 * u, py - dr - 9 * u));
     } else {
       let sx = _arrV.x, sy = -_arrV.y;
@@ -2467,9 +2538,9 @@ function drawAim(dt, playing) {
       const ca = Math.cos(ang), sa = Math.sin(ang);
       const ex = clamp(cxEdge + ca * rxEdge * 0.94, chPadL, W - chPadR);
       const ey = clamp(cyEdge + sa * ryEdge * 0.90, chPadTop, H - chPadBot);
-      drawChevronV(g, ex, ey, ang, 16 * u, 2.8 * u, '#5dffb2', 10);
-      g.fillStyle = '#a8ffd6';
-      g.shadowColor = '#5dffb2';
+      drawChevronV(g, ex, ey, ang, 16 * u, 2.8 * u, '#ff3b5c', 10);
+      g.fillStyle = '#ff8fa3';
+      g.shadowColor = '#ff3b5c';
       g.shadowBlur = 6;
       g.fillText(label, ex - ca * 18 * u, ey - sa * 18 * u);
     }
@@ -3183,6 +3254,7 @@ function update(dt) {
     isTutorialPaused,
     isAuthGateOpen: () => !!(authMgr && authMgr.isOpen()),
     isMpModalOpen: () => !!(mpMgr && mpMgr.isModalOpen()),
+    isMpMatch: () => !!(mpMgr && mpMgr.isInMatch()),
     onLocalMpEvent: (ev, d) => { if (mpMgr && mpMgr.isInMatch()) mpMgr.sendEvent(ev, d); },
     astRadius,
     astRate,
@@ -3561,7 +3633,21 @@ $('infoBack').addEventListener('click', () => openInfo(false));
     cc.blur();
   });
 }
-$('againBtn').addEventListener('click', () => { tryAutoFullscreen(); startGameFaded(); });
+$('againBtn').addEventListener('click', () => {
+  if (mpMgr && (mpMgr.isMatchEnded() || mpMgr.isInRoom())) {
+    const againEl = $('againBtn');
+    if (againEl) againEl.disabled = true;
+    if (ui.overMpStatus) {
+      ui.overMpStatus.classList.remove('hidden');
+      ui.overMpStatus.textContent = 'Aguardando adversário aceitar revanche...';
+    }
+    mpMgr.requestRematch();
+    return;
+  }
+  tryAutoFullscreen();
+  startGameFaded();
+});
+if (ui.overMenuBtn) ui.overMenuBtn.addEventListener('click', () => { ui.overMenuBtn.blur(); returnToMenu(); });
 $('resumeBtn').addEventListener('click', () => setMode('playing'));
 ui.muteBtn.addEventListener('click', toggleMute);
 { const pb = document.getElementById('pauseBtn'); if (pb) pb.addEventListener('click', () => { togglePause(); pb.blur(); }); }
@@ -3630,23 +3716,57 @@ mpMgr = createMultiplayerManager({
     tryAutoFullscreen();
     stopTutorialGuide();
     state.tutorial = false;
+    state.hull = 100;
+    state.invuln = 0;
+    ui.over.classList.remove('over-win', 'pending');
+    const againEl = $('againBtn');
+    if (againEl) { againEl.disabled = false; againEl.textContent = 'Revanche'; }
+    if (ui.overMenuBtn) ui.overMenuBtn.classList.add('hidden');
+    if (ui.overMpStatus) { ui.overMpStatus.classList.add('hidden'); ui.overMpStatus.textContent = ''; }
     startGame();
     curtainTo(0, 420);
   },
   onPeerEvent(msg) {
-    if (!ctx.remoteShip || !ctx.remoteShip.visible) return;
-    if (msg.ev === 'fire' || msg.ev === 'missile') {
-      ctx.spawnThermalFlash(ctx.remoteShip.position, 0.9, 0.65, 0x5dffb2);
-    } else if (msg.ev === 'damage') {
-      ctx.spawnThermalFlash(ctx.remoteShip.position, 1.4, 0.9, 0xff7043);
-    } else if (msg.ev === 'gameover') {
-      toast('PARCEIRO DESTRUÍDO', msg.from || 'P2');
+    if (msg.ev === 'fire' || msg.ev === 'missile' || msg.ev === 'bomb' || msg.ev === 'fx') {
+      if (state.mode === 'playing' || state.mode === 'intro' || state.mode === 'paused') {
+        ctx.spawnRemoteShot(msg.ev, msg.d);
+      }
+      return;
+    }
+    if (msg.ev === 'damage') {
+      if (ctx.remoteShip && ctx.remoteShip.visible) {
+        ctx.spawnThermalFlash(ctx.remoteShip.position, 1.2 * wscale(), 0.78, 0xff4a38);
+      }
+      return;
+    }
+    if (msg.ev === 'gameover') {
+      if (state.mode === 'playing' || state.mode === 'intro' || state.mode === 'paused') {
+        if (ctx.remoteShip && ctx.remoteShip.visible) {
+          ctx.spawnRemoteExplosion(ctx.remoteShip.position, true);
+          ctx.remoteShip.visible = false;
+        }
+        gameOver('mp_win');
+      }
+    }
+  },
+  onRematchStatus(msg) {
+    if (!ui.overMpStatus) return;
+    ui.overMpStatus.classList.remove('hidden');
+    if (msg && msg.from && mpMgr && msg.from === mpMgr.getState().mySlot) {
+      ui.overMpStatus.textContent = 'Aguardando adversário aceitar revanche...';
+    } else {
+      ui.overMpStatus.textContent = 'Adversário pronto para revanche!';
     }
   },
   onPeerLeft(info) {
     if (ctx.remoteShip) ctx.remoteShip.visible = false;
     if (state.mode === 'playing') {
-      toast('PARCEIRO SAIU', info && info.disconnected ? 'CONEXÃO ENCERRADA' : 'SALA 1/2');
+      toast('ADVERSÁRIO SAIU', info && info.disconnected ? 'CONEXÃO ENCERRADA' : 'SALA 1/2');
+    } else if (state.mode === 'over' && ui.overMpStatus) {
+      ui.overMpStatus.classList.remove('hidden');
+      ui.overMpStatus.textContent = 'Adversário saiu da sala.';
+      const againEl = $('againBtn');
+      if (againEl) againEl.disabled = true;
     }
   },
   onReturnMenu() {
@@ -3700,6 +3820,10 @@ window.__HORIZONTE__ = {
   auth: authMgr,
   mp: mpMgr,
   remoteShip: ctx.remoteShip,
+  remoteTarget,
+  bossBullets: ctx.bossBullets,
+  spawnRemoteShot: ctx.spawnRemoteShot,
+  spawnRemoteExplosion: ctx.spawnRemoteExplosion,
   getOffscreenNear3: () => _offAst3,
   get particleCount() { return ctx.getParticleCount(); },
   get grainCount() { return ctx.getGrainCount(); },

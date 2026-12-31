@@ -414,7 +414,7 @@ const server = http.createServer((req, res) => {
 /* ---------- Servidor WebSocket de salas Multiplayer (limite estrito: 2 jogadores) ---------- */
 const MAX_PLAYERS = 2;
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ALLOWED_MP_EVENTS = new Set(['fire', 'missile', 'damage', 'gameover']);
+const ALLOWED_MP_EVENTS = new Set(['fire', 'missile', 'bomb', 'hit', 'fx', 'damage', 'gameover']);
 const rooms = new Map();
 const wsMeta = new WeakMap();
 
@@ -638,6 +638,8 @@ wss.on('connection', (ws) => {
           return;
         }
         room.started = true;
+        room.ended = false;
+        room.rematchVotes = new Set();
         room.seed = Date.now() & 0xffff;
         const players = serializePlayers(room);
         for (const p of room.players.values()) {
@@ -646,9 +648,35 @@ wss.on('connection', (ws) => {
         break;
       }
 
+      case 'rematch': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room) return;
+        if (room.players.size < MAX_PLAYERS) {
+          wsSend(ws, { t: 'error', code: 'NEED_PLAYER', msg: 'Aguardando 2º jogador (1/2)' });
+          return;
+        }
+        if (!room.rematchVotes) room.rematchVotes = new Set();
+        room.rematchVotes.add(meta.slot);
+        if (room.rematchVotes.size >= MAX_PLAYERS) {
+          room.rematchVotes.clear();
+          room.started = true;
+          room.ended = false;
+          room.seed = Date.now() & 0xffff;
+          const players = serializePlayers(room);
+          for (const p of room.players.values()) {
+            wsSend(p.ws, { t: 'match_start', code: room.code, seed: room.seed, rematch: true, players });
+          }
+        } else {
+          for (const p of room.players.values()) {
+            wsSend(p.ws, { t: 'rematch_status', code: room.code, ready: Array.from(room.rematchVotes) });
+          }
+        }
+        break;
+      }
+
       case 'state': {
         const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
-        if (!room || !room.started) return;
+        if (!room || !room.started || room.ended) return;
         if (!isNumArr(msg.p, 3) || !isNumArr(msg.q, 4)) return;
         const v = typeof msg.v === 'number' && Number.isFinite(msg.v) ? msg.v : 0;
         const h = typeof msg.h === 'number' && Number.isFinite(msg.h) ? Math.max(0, Math.min(100, msg.h)) : 100;
@@ -666,6 +694,11 @@ wss.on('connection', (ws) => {
         const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
         if (!room || !room.started) return;
         if (typeof msg.ev !== 'string' || !ALLOWED_MP_EVENTS.has(msg.ev)) return;
+        if (msg.ev === 'gameover') {
+          if (room.ended) return;
+          room.ended = true;
+          room.rematchVotes = new Set();
+        }
         const out = { t: 'peer_event', from: meta.slot, ev: msg.ev, d: msg.d === undefined ? null : msg.d };
         for (const p of room.players.values()) {
           if (p.ws !== ws) wsSend(p.ws, out);

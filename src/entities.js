@@ -487,8 +487,8 @@ function updatePlasmaExhaust(grp, time, thrust, nitroOn, dt) {
   ou.uNitro.value = cu.uNitro.value = ex.smoothNitro;
 }
 
-function buildShip(grp, glows, isBoss, isAlly) {
-  const ally = !isBoss && !!isAlly;
+function buildShip(grp, glows, isBoss, isEnemy) {
+  const enemy = !!isBoss || !!isEnemy;
   // Materiais PBR procedurais com aparência de metal aeroespacial gasto (reutilizando texturas compartilhadas)
   const pbr = (color, extra) => new T.MeshStandardMaterial(Object.assign({
     color,
@@ -502,19 +502,21 @@ function buildShip(grp, glows, isBoss, isAlly) {
     flatShading: true,
     side: T.DoubleSide,
   }, extra));
-  const hullMat = pbr(isBoss ? 0xa62028 : (ally ? 0x4f7f78 : 0x6b7888), {
+  const hullHex = enemy ? 0xa62028 : 0x6b7888;
+  const glowHex = enemy ? 0xff4a38 : 0x6fe6ff;
+  const hullMat = pbr(hullHex, {
     metalness: 0.86, roughness: 0.44, bumpScale: 0.016, envMapIntensity: 1.25,
-    emissive: isBoss ? 0x2a0508 : (ally ? 0x072620 : 0x0b1622), emissiveIntensity: 0.45,
+    emissive: enemy ? 0x2a0508 : 0x0b1622, emissiveIntensity: 0.45,
   });
-  const wingMat = pbr(isBoss ? 0x841820 : (ally ? 0x3d6864 : 0x566372), {
+  const wingMat = pbr(enemy ? 0x841820 : 0x566372, {
     metalness: 0.80, roughness: 0.50, bumpScale: 0.014, envMapIntensity: 1.15,
-    emissive: isBoss ? 0x200406 : (ally ? 0x051c18 : 0x08111a), emissiveIntensity: 0.42,
+    emissive: enemy ? 0x200406 : 0x08111a, emissiveIntensity: 0.42,
   });
-  const plateMat = pbr(isBoss ? 0x68141a : (ally ? 0x2f534f : 0x44505e), {
+  const plateMat = pbr(enemy ? 0x68141a : 0x44505e, {
     metalness: 0.90, roughness: 0.36, bumpScale: 0.015, envMapIntensity: 1.35,
   });
   const accentMat = new T.MeshStandardMaterial({
-    color: isBoss ? 0xb83840 : (ally ? 0x6cb8a6 : 0x7e8ea0),
+    color: enemy ? 0xb83840 : 0x7e8ea0,
     metalness: 0.92,
     roughness: 0.30,
     roughnessMap: shipPbrMaps.roughMap,
@@ -525,7 +527,7 @@ function buildShip(grp, glows, isBoss, isAlly) {
     side: T.DoubleSide,
   });
   const darkMat = new T.MeshStandardMaterial({
-    color: isBoss ? 0x2a080d : (ally ? 0x102422 : 0x1b232c),
+    color: enemy ? 0x2a080d : 0x1b232c,
     metalness: 0.55,
     roughness: 0.68,
     bumpMap: shipPbrMaps.bumpMap,
@@ -534,23 +536,25 @@ function buildShip(grp, glows, isBoss, isAlly) {
     flatShading: true,
     side: T.DoubleSide,
   });
-  const glowMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff4a40 : (ally ? 0x5dffb2 : 0x6fe6ff), side: T.DoubleSide });
-  const nozzleMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff8f8f : (ally ? 0xa8ffd6 : 0xb6f8ff), side: T.DoubleSide });
+  const glowMat = new T.MeshBasicMaterial({ color: glowHex, side: T.DoubleSide });
+  const nozzleMat = new T.MeshBasicMaterial({ color: enemy ? 0xff9e7a : 0xb6f8ff, side: T.DoubleSide });
   const glassMat = new T.MeshStandardMaterial({
-    color: isBoss ? 0x240508 : (ally ? 0x082622 : 0x091c2a),
+    color: enemy ? 0x240508 : 0x091c2a,
     metalness: 0.92,
     roughness: 0.06,
     envMapIntensity: 1.85,
     transparent: true,
     opacity: 0.64,
-    emissive: isBoss ? 0x661010 : 0x0b4a60,
+    emissive: enemy ? 0x661010 : 0x0b4a60,
     emissiveIntensity: 0.35,
     flatShading: true,
     side: T.DoubleSide,
   });
-  const lineMat = new T.LineBasicMaterial({ color: isBoss ? 0x2b0407 : 0x0c1116 });
-  const frameMat = new T.LineBasicMaterial({ color: isBoss ? 0xb05058 : 0x8b9aa8 });
-  const glowCol = isBoss ? 0xff3b3b : 0x6fdcff;
+  const lineMat = new T.LineBasicMaterial({ color: enemy ? 0x2b0407 : 0x0c1116 });
+  const frameMat = new T.LineBasicMaterial({ color: enemy ? 0xb05058 : 0x8b9aa8 });
+  const glowCol = enemy ? 0xff3b3b : 0x6fdcff;
+  grp.userData.hullColorHex = hullHex;
+  grp.userData.glowColorHex = glowHex;
   const V = (x, y, z) => new T.Vector3(x, y, z);
 
   const add = (geo, mat, parent, x, y, z) => {
@@ -701,8 +705,8 @@ function buildShip(grp, glows, isBoss, isAlly) {
   box(0.11, 0.12, 0.06, darkMat, cockpitGroup, 0, 0.275, 0.24);
 
   // Materiais auto-iluminados leves para os displays internos do painel
-  const dashGreenMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff7055 : 0x5dffb2, side: T.DoubleSide });
-  const dashAmberMat = new T.MeshBasicMaterial({ color: isBoss ? 0xffb347 : 0xffb84d, side: T.DoubleSide });
+  const dashGreenMat = new T.MeshBasicMaterial({ color: enemy ? 0xff7055 : 0x5dffb2, side: T.DoubleSide });
+  const dashAmberMat = new T.MeshBasicMaterial({ color: enemy ? 0xffb347 : 0xffb84d, side: T.DoubleSide });
   const dashFrameMat = darkMat;
 
   // Console/painel frontal 3D voltado para o piloto (z = 0.72..0.94)
@@ -793,8 +797,8 @@ function buildShip(grp, glows, isBoss, isAlly) {
   grp.add(cg);
   glows.push(cg);
 
-  // Jato de plasma animado reagindo à aceleração e nitro
-  const exhaust = makePlasmaExhaust(isBoss);
+  // Jato de plasma animado reagindo à aceleração e nitro (cor inimiga para chefe/adversário PvP)
+  const exhaust = makePlasmaExhaust(enemy);
   grp.add(exhaust.group);
   grp.userData.exhaust = exhaust;
 
@@ -3213,7 +3217,106 @@ function updateBoss(dt) {
   }
 }
 
-const _ea = new T.Vector3(), _eb = new T.Vector3(), _eq = new T.Quaternion(), _origin = new T.Vector3();
+const _ea = new T.Vector3(), _eb = new T.Vector3(), _eq = new T.Quaternion(), _eqTmp = new T.Quaternion(), _origin = new T.Vector3(), _rmPos = new T.Vector3(), _rmVel = new T.Vector3();
+function spawnRemoteExplosion(pos, isBig) {
+  const cnt = isBig ? 42 : 24;
+  const rad = (isBig ? 2.8 : 1.7) * ctx.wscale();
+  spawnThermalFlash(pos, rad, isBig ? 1.0 : 0.85, 0xff4a38);
+  spawnShockwave(pos, (isBig ? 5.6 : 2.8) * ctx.wscale(), isBig ? 0.85 : 0.55, 0, isBig ? 0.9 : 0.6);
+  for (let k = 0; k < cnt; k++) {
+    const sp = isBig ? 12 : 8;
+    emitParticle(pos.x, pos.y, pos.z, ctx.rnd(-sp, sp), ctx.rnd(-sp * 0.8, sp), ctx.rnd(-sp, sp),
+      ctx.rnd(0.25, isBig ? 0.95 : 0.55), ctx.rnd(0.7, isBig ? 2.2 : 1.5),
+      1.0, ctx.rnd(0.22, 0.55), ctx.rnd(0.08, 0.22), 0.1, 1.8);
+  }
+  Sound.boom(true, fillSpatialOpt(pos, isBig ? 3.5 : 2.0, 14, { isMissile: !isBig, isBoss: isBig }));
+}
+
+function spawnRemoteShot(ev, d) {
+  if (!d) return;
+  if (ev === 'fire' && Array.isArray(d.shots)) {
+    for (let i = 0; i < d.shots.length; i++) {
+      const sh = d.shots[i];
+      if (!sh || !Array.isArray(sh.p) || !Array.isArray(sh.v)) continue;
+      const b = bossBullets[bossBulletCursor];
+      bossBulletCursor = (bossBulletCursor + 1) % BOSS_BULLET_MAX;
+      b.pos.set(sh.p[0], sh.p[1], sh.p[2]);
+      b.vel.set(sh.v[0], sh.v[1], sh.v[2]);
+      b.range = Number.isFinite(sh.r) ? sh.r : (BULLET_REACH * ctx.shellR());
+      b.alive = true;
+      b.homing = false;
+      b.isRemote = true;
+      b.turn = 0;
+      b.dmg = 10;
+      b.mesh.material = bossBulletMat;
+      b.mesh.visible = true;
+      b.mesh.position.copy(b.pos);
+      if (b.vel.lengthSq() > 1e-6) {
+        b.mesh.quaternion.setFromUnitVectors(_eb.set(0, 0, 1), _v1.copy(b.vel).normalize());
+      }
+      if (b.mesh.children[0] && b.mesh.children[0].material) {
+        b.mesh.children[0].material.color.setHex(0xff5a48);
+      }
+      if (i === 0) spawnThermalFlash(b.pos, 0.65 * ctx.wscale(), 0.55, 0xff4a38);
+    }
+    Sound.shoot(ctx.panFromWorld ? ctx.panFromWorld(remoteShip.position) : 0);
+    return;
+  }
+  if (ev === 'missile' && Array.isArray(d.p) && Array.isArray(d.v)) {
+    const b = bossBullets[bossBulletCursor];
+    bossBulletCursor = (bossBulletCursor + 1) % BOSS_BULLET_MAX;
+    b.pos.set(d.p[0], d.p[1], d.p[2]);
+    b.vel.set(d.v[0], d.v[1], d.v[2]);
+    b.range = Math.max(ctx.shellR() * 4.5, 40);
+    b.alive = true;
+    b.homing = true;
+    b.isRemote = true;
+    b.turn = 1.6;
+    b.dmg = 26;
+    b.mesh.material = bossSeekerMat;
+    b.mesh.visible = true;
+    b.mesh.position.copy(b.pos);
+    if (b.mesh.children[0] && b.mesh.children[0].material) {
+      b.mesh.children[0].material.color.setHex(0xff9b38);
+    }
+    spawnThermalFlash(b.pos, 0.95 * ctx.wscale(), 0.72, 0xff8c42);
+    Sound.missile();
+    return;
+  }
+  if (ev === 'bomb' && Array.isArray(d.p)) {
+    _rmPos.set(d.p[0], d.p[1], d.p[2]);
+    const rng = Number.isFinite(d.r) ? d.r : aimRange();
+    spawnThermalFlash(_rmPos, 2.8 * ctx.wscale(), 0.9, 0xff4a38);
+    spawnShockwave(_rmPos, rng * 0.95, 0.78, 0, 0.9);
+    for (let k = 0; k < 24; k++) {
+      emitParticle(_rmPos.x, _rmPos.y, _rmPos.z, ctx.rnd(-10, 10), ctx.rnd(-8, 10), ctx.rnd(-10, 10),
+        ctx.rnd(0.22, 0.62), ctx.rnd(0.7, 1.8), 1.0, ctx.rnd(0.22, 0.45), 0.16, 0.08, 1.5);
+    }
+    Sound.bomb();
+    if (ctx.state.mode === 'playing') {
+      const dist = ship.position.distanceTo(_rmPos);
+      if (dist <= rng) {
+        const falloff = 1 - (dist / Math.max(rng, 0.01)) * 0.55;
+        const dmg = Math.max(16, Math.round(34 * falloff));
+        damageShip(dmg, _rmPos, { invuln: 0.35 });
+      }
+    }
+    return;
+  }
+  if (ev === 'fx' && d && Array.isArray(d.p)) {
+    _rmPos.set(d.p[0], d.p[1], d.p[2]);
+    if (d.kind === 'explosion') {
+      spawnRemoteExplosion(_rmPos, false);
+    } else {
+      spawnThermalFlash(_rmPos, 1.05 * ctx.wscale(), 0.75, 0xff4a38);
+      for (let k = 0; k < 10; k++) {
+        emitParticle(_rmPos.x, _rmPos.y, _rmPos.z, ctx.rnd(-6, 6), ctx.rnd(-5, 6), ctx.rnd(-6, 6),
+          ctx.rnd(0.16, 0.42), ctx.rnd(0.6, 1.3), 1.0, 0.35, 0.22, 0.1, 1.6);
+      }
+    }
+  }
+}
+
 function updateBossBullets(dt) {
   const hole = ctx.state.R * ctx.view.ns;
   for (let i = 0; i < BOSS_BULLET_MAX; i++) {
@@ -3225,7 +3328,7 @@ function updateBossBullets(dt) {
       _eb.copy(b.vel).normalize();
       const ang = _eb.angleTo(_ea);
       if (ang > 1e-4) {
-        _eq.identity().slerp(new T.Quaternion().setFromUnitVectors(_eb, _ea), Math.min(1, b.turn * dt / ang));
+        _eq.identity().slerp(_eqTmp.setFromUnitVectors(_eb, _ea), Math.min(1, b.turn * dt / ang));
         b.vel.applyQuaternion(_eq);
       }
     }
@@ -3238,8 +3341,11 @@ function updateBossBullets(dt) {
       if (segHit(rel, _sr, _origin, reach) >= 0) {
         b.alive = false; b.mesh.visible = false;
         const p = ship.position;
-        for (let k = 0; k < 8; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-5, 5), ctx.rnd(-3, 6), ctx.rnd(-5, 5), ctx.rnd(0.18, 0.45), ctx.rnd(0.7, 1.5), 1.0, 0.25, 0.25, 0.1, 2);
-        damageShip(b.dmg || BOSS_BULLET_DMG, b.mesh.position);
+        const hitCount = b.homing ? 18 : 8;
+        for (let k = 0; k < hitCount; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-5, 5), ctx.rnd(-3, 6), ctx.rnd(-5, 5), ctx.rnd(0.18, 0.45), ctx.rnd(0.7, 1.5), 1.0, 0.25, 0.25, 0.1, 2);
+        if (b.homing) spawnThermalFlash(p, 1.6 * ctx.wscale(), 0.85, 0xff5a48);
+        const inv = b.isRemote ? (b.homing ? 0.28 : 0.16) : undefined;
+        damageShip(b.dmg || BOSS_BULLET_DMG, b.mesh.position, inv !== undefined ? { invuln: inv } : undefined);
         continue;
       }
     }
@@ -3260,6 +3366,7 @@ function fireBullet() {
   const speed = boltW() * Rs + Math.max(0, s.velocity.dot(s.fwd));
   _aimP.copy(ship.position).addScaledVector(s.fwd, BULLET_REACH * Rs);   // os tiros só se encontram no fim do alcance
   if (s.lockT && s.lockFiring) _aimP.copy(ctx._lkAim);                              // no ataque automático, convergem no alvo
+  const mpShots = ctx.onLocalMpEvent && ctx.isMpMatch && ctx.isMpMatch() ? [] : null;
   for (const side of [-1, 1]) {                                                // um tiro de cada asa
     const b = bullets[bulletCursor];
     bulletCursor = (bulletCursor + 1) % BULLET_MAX;
@@ -3272,9 +3379,16 @@ function fireBullet() {
     b.diffSide = 0; b.diffCrossed = false; b.diffFx = 0;
     b.mesh.position.copy(b.pos); b.mesh.quaternion.copy(s.q);
     emitParticle(b.pos.x, b.pos.y, b.pos.z, s.fwd.x * ctx.rnd(3, 7), s.fwd.y * ctx.rnd(3, 7), s.fwd.z * ctx.rnd(3, 7), ctx.rnd(0.1, 0.22), ctx.rnd(0.8, 1.6), 0.55, 0.95, 1.0, 0, 2);
+    if (mpShots) {
+      mpShots.push({
+        p: [Math.round(b.pos.x * 100) / 100, Math.round(b.pos.y * 100) / 100, Math.round(b.pos.z * 100) / 100],
+        v: [Math.round(b.vel.x * 100) / 100, Math.round(b.vel.y * 100) / 100, Math.round(b.vel.z * 100) / 100],
+        r: Math.round(b.range * 10) / 10,
+      });
+    }
   }
   Sound.shoot();
-  if (ctx.onLocalMpEvent) ctx.onLocalMpEvent('fire', null);
+  if (mpShots) ctx.onLocalMpEvent('fire', { shots: mpShots });
 }
 
 /* ---------- míssil teleguiado ---------- */
@@ -3294,7 +3408,13 @@ function fireMissile() {
   m.obj.lookAt(_v1.copy(m.obj.position).add(m.vel));
   Sound.missile();
   ctx.toast('MÍSSIL', tgt ? 'ALVO TRAVADO' : 'SEM ALVO — RETO');
-  if (ctx.onLocalMpEvent) ctx.onLocalMpEvent('missile', null);
+  if (ctx.onLocalMpEvent && ctx.isMpMatch && ctx.isMpMatch()) {
+    const mp = m.obj.position;
+    ctx.onLocalMpEvent('missile', {
+      p: [Math.round(mp.x * 100) / 100, Math.round(mp.y * 100) / 100, Math.round(mp.z * 100) / 100],
+      v: [Math.round(m.vel.x * 100) / 100, Math.round(m.vel.y * 100) / 100, Math.round(m.vel.z * 100) / 100],
+    });
+  }
 }
 
 function updateMissiles(dt) {
@@ -3312,7 +3432,8 @@ function updateMissiles(dt) {
     if (pos.length() < ctx.state.R * ctx.view.ns) { ripple(pos, 0.9); m.alive = false; m.target = null; m.obj.visible = false; continue; }
     // perde o alvo se ele explodiu/saiu
     if (m.target) {
-      if (m.target.isBoss) { if (!ctx.bossState.active || ctx.bossState.hp <= 0) m.target = null; }
+      if (m.target.isRemote) { if (!ctx.isMpMatch || !ctx.isMpMatch() || !remoteShip.visible) m.target = null; }
+      else if (m.target.isBoss) { if (!ctx.bossState.active || ctx.bossState.hp <= 0) m.target = null; }
       else if (m.target.grow < 0.3 || m.target.hp <= 0 || asteroids.indexOf(m.target) < 0) m.target = null;
     }
     if (m.target) {
@@ -3323,6 +3444,22 @@ function updateMissiles(dt) {
     }
     _v1.copy(m.vel).multiplyScalar(dt * ctx.slowF(m.obj.position) * mSpdMul);
     const seg = _v1.lengthSq();
+    // colisão visual do míssil local com o adversário no modo Arena PvP (dano é aplicado na vítima pelo míssil remoto)
+    if (ctx.isMpMatch && ctx.isMpMatch() && remoteShip.visible) {
+      _v2.copy(remoteShip.position).sub(pos);
+      const tR = seg > 1e-9 ? ctx.clamp(_v2.dot(_v1) / seg, 0, 1) : 0;
+      ctx._v3a.copy(_v1).multiplyScalar(tR);
+      const dxR = _v2.x - ctx._v3a.x, dyR = _v2.y - ctx._v3a.y, dzR = _v2.z - ctx._v3a.z;
+      const rrR = 0.72 * ctx.wscale() + 0.55 * ctx.wscale();
+      if (dxR * dxR + dyR * dyR + dzR * dzR < rrR * rrR) {
+        const p = remoteShip.position;
+        m.alive = false; m.target = null; m.obj.visible = false;
+        spawnRemoteExplosion(p, false);
+        ctx.addShake(0.45, p);
+        if (ctx.onLocalMpEvent) ctx.onLocalMpEvent('fx', { kind: 'explosion', p: [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.z * 100) / 100] });
+        continue;
+      }
+    }
     // colisão do míssil com o chefe do nível 5
     if (ctx.bossState.active) {
       _v2.copy(bossShip.position).sub(pos);
@@ -3421,14 +3558,24 @@ function useBomb() {
   spawnShockwave(ship.position, rng * 0.95, 0.72, AUDIO_CFG.seismic.empSilence, 0.85);
   bombT0 = ctx.state.time;                           // solta a casca elétrica
   Sound.bomb();
+  if (ctx.onLocalMpEvent && ctx.isMpMatch && ctx.isMpMatch()) {
+    const bp = ship.position;
+    ctx.onLocalMpEvent('bomb', {
+      p: [Math.round(bp.x * 100) / 100, Math.round(bp.y * 100) / 100, Math.round(bp.z * 100) / 100],
+      r: Math.round(rng * 100) / 100,
+    });
+  }
   ctx.toast('BOMBA', n > 0 ? n + (n > 1 ? ' ASTEROIDES NA ÁREA' : ' ASTEROIDE NA ÁREA') : 'NENHUM ALVO PERTO');
 }
 
 /* ---------- dano ---------- */
-function damageShip(dmg, fromPos) {
+function damageShip(dmg, fromPos, opts) {
   if (ctx.state.invuln > 0 || ctx.state.mode !== 'playing' || ctx.state.god) return;
-  ctx.state.hull -= dmg;
-  ctx.state.invuln = 1.8; ctx.state.shieldHit = true;
+  const isMp = !!(ctx.isMpMatch && ctx.isMpMatch());
+  ctx.state.hull = Math.max(0, ctx.state.hull - dmg);
+  const inv = (opts && Number.isFinite(opts.invuln)) ? opts.invuln : 1.8;
+  ctx.state.invuln = inv;
+  ctx.state.shieldHit = true;
   ctx.state.shieldPulse = 1;
   if (fromPos && fromPos.isVector3) shieldImpactDir.copy(fromPos).sub(ship.position).normalize();
   ctx.state.hurt = 1;
@@ -3437,12 +3584,17 @@ function damageShip(dmg, fromPos) {
   ctx.state.combo = 0; ctx.state.comboT = 0;
   Sound.hit(fillSpatialOpt(fromPos || ship.position, 2.0, 14, { isHull: true }));
   if (ctx.haptic) ctx.haptic('hit');
-  if (ctx.onLocalMpEvent) ctx.onLocalMpEvent('damage', dmg);
+  if (ctx.onLocalMpEvent && isMp) {
+    ctx.onLocalMpEvent('damage', { dmg: Math.round(dmg), hull: Math.max(0, Math.round(ctx.state.hull)) });
+  }
   // faíscas no casco
   for (let k = 0; k < 16; k++) {
     emitParticle(ship.position.x, ship.position.y, ship.position.z, ctx.rnd(-9, 9), ctx.rnd(-5, 9), ctx.rnd(-9, 9), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.4, 0.8), 0.3, 0.2, 1.6);
   }
-  if (ctx.state.hull <= 0) { ctx.state.hull = 0; ctx.gameOver(); }
+  if (ctx.state.hull <= 0) {
+    ctx.state.hull = 0;
+    ctx.gameOver(isMp ? 'mp_lose' : undefined);
+  }
 }
 
 /* ---------- colisões e atualização dos asteroides (sobre a casca) ---------- */
@@ -3782,9 +3934,13 @@ function updateBullets(dt) {
     if (!b.alive) continue;
     // o alvo mais próximo ao longo do trajeto
     let hit = -1, best = 2;
+    if (ctx.isMpMatch && ctx.isMpMatch() && remoteShip.visible) {
+      const tr = segHit(b.pos, d, remoteShip.position, 0.72 * ctx.wscale() + BULLET_HIT * ctx.wscale());
+      if (tr >= 0) { best = tr; hit = -3; }
+    }
     if (ctx.bossState.active) {
       const t = segHit(b.pos, d, bossShip.position, ctx.bossState.radius + BULLET_HIT * ctx.wscale());
-      if (t >= 0) { best = t; hit = -2; }
+      if (t >= 0 && t < best) { best = t; hit = -2; }
     }
     for (let j = asteroids.length - 1; j >= 0; j--) {
       const a = asteroids[j];
@@ -3792,6 +3948,23 @@ function updateBullets(dt) {
       const aRadEff = ctx.astRadius(a) * 0.95;
       const t = segHit(b.pos, d, a.mesh.position, aRadEff + BULLET_HIT * ctx.wscale());
       if (t >= 0 && t < best) { best = t; hit = j; }
+    }
+    if (hit === -3) {
+      kill();
+      const rp = _hitSurface.copy(b.pos).addScaledVector(d, best);
+      spawnThermalFlash(rp, 0.95 * ctx.wscale(), 0.78, 0xff4a38);
+      for (let k = 0; k < 10; k++) {
+        emitParticle(rp.x, rp.y, rp.z, ctx.rnd(-6, 6), ctx.rnd(-5, 6), ctx.rnd(-6, 6),
+          ctx.rnd(0.14, 0.36), ctx.rnd(0.5, 1.2), 1.0, 0.35, 0.22, 0.1, 1.6);
+      }
+      Sound.hit(fillSpatialOpt(rp, 0.85, 16, { isHull: false }));
+      if (ctx.onLocalMpEvent) {
+        ctx.onLocalMpEvent('fx', {
+          kind: 'hit',
+          p: [Math.round(rp.x * 100) / 100, Math.round(rp.y * 100) / 100, Math.round(rp.z * 100) / 100],
+        });
+      }
+      continue;
     }
     if (hit === -2) {
       kill();
@@ -4061,6 +4234,8 @@ function updateRipples() {
     spawnDust,
     spawnGrains,
     spawnRadialAsteroid,
+    spawnRemoteExplosion,
+    spawnRemoteShot,
     spawnRockCollisionVfx,
     spawnShockwave,
     spawnThermalFlash,

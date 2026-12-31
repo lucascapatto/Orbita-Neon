@@ -1809,10 +1809,15 @@ body.baixo .btn.fs-corner-btn svg{
   pointer-events:none;
 }
 body.baixo #mpHud{
-  top:calc(env(safe-area-inset-top, 0px) + 44px);
+  top:calc(env(safe-area-inset-top, 0px) + 50px);
   padding:3px 10px;
   font-size:9px;
   letter-spacing:.1em;
+}
+@media (max-width: 540px){
+  body:not(.touch) #mpHud{
+    top:calc(env(safe-area-inset-top, 0px) + 92px);
+  }
 }
 body.baixo .mp-sheet{
   width:min(520px, 94vw);
@@ -1839,6 +1844,53 @@ body.baixo .mp-back-btn{
   font-size:9.5px;
   margin-top:5px;
 }
+
+/* ---------- v25: Arena PvP 2P (Vitória / Derrota / Revanche / HUD inimigo) ---------- */
+#over.over-win h1.title{
+  background:linear-gradient(180deg, #ffffff 0%, #c6fff0 45%, #35ffae 100%);
+  -webkit-background-clip:text;
+  background-clip:text;
+  filter:drop-shadow(0 0 28px rgba(53,255,174,.55));
+}
+#over.over-win .badge{
+  color:#8dffc8;
+  border-color:rgba(93,255,178,.58);
+  background:rgba(16,88,68,.28);
+}
+#over.over-win .badge::before{
+  background:#5dffb2;
+  box-shadow:0 0 10px #5dffb2;
+}
+.over-actions{
+  display:flex;
+  gap:10px;
+  justify-content:center;
+  align-items:center;
+  flex-wrap:wrap;
+}
+.over-mp-status{
+  margin-top:10px;
+  font:700 10.5px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.14em;
+  color:#9ef2ff;
+  min-height:14px;
+}
+#mpHud.mp-pvp{
+  border-color:rgba(255,59,92,.72);
+  color:#ffd6de;
+  text-shadow:0 0 8px rgba(255,59,92,.58);
+  box-shadow:inset 0 0 10px rgba(255,59,92,.18);
+}
+#mpModal .mp-sheet{
+  border-color:rgba(255,90,72,.52);
+}
+.mp-code-wrap{
+  border-color:rgba(255,90,72,.58);
+}
+.mp-code-wrap span{
+  color:#ffb3a8;
+}
+
 
 
 

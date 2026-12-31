@@ -1,5 +1,5 @@
-// Órbita Neon — Módulo cliente Multiplayer (salas de até 2 jogadores via WebSockets, v24)
-// Zero alocações por frame durante o loop de partida; conexão sob demanda apenas no modo 2P.
+// Órbita Neon — Módulo cliente Multiplayer Arena PvP 2P (salas via WebSockets, v25)
+// Zero alocações por frame durante o loop de partida; conexão sob demanda apenas no modo Arena 2P.
 
 const T = window.THREE;
 const TX_INTERVAL_MS = 55; // ~18 Hz
@@ -13,6 +13,7 @@ export function createMultiplayerManager({
   onMatchStart,
   onPeerEvent,
   onPeerLeft,
+  onRematchStatus,
   onReturnMenu,
 }) {
   const modal = document.getElementById('mpModal');
@@ -39,12 +40,14 @@ export function createMultiplayerManager({
   let mySlot = '';
   let hostSlot = '';
   let inMatch = false;
+  let matchEnded = false;
   let playersList = [];
   let lastTxMs = 0;
+  let lastTxHull = -1;
   let lastHudKey = '';
   let busy = false;
 
-  // Estruturas pré-alocadas para interpolação suave da nave remota (zero alocações por frame)
+  // Estruturas pré-alocadas para interpolação suave da nave inimiga remota (zero alocações por frame)
   const _curPos = new T.Vector3();
   const _tgtPos = new T.Vector3();
   const _curQuat = new T.Quaternion();
@@ -114,10 +117,11 @@ export function createMultiplayerManager({
 
   function syncHud(forceHidden) {
     if (!hudEl) return;
-    if (forceHidden || !inMatch || !roomCode) {
+    if (forceHidden || !roomCode || (!inMatch && !matchEnded)) {
       if (lastHudKey !== 'hidden') {
         lastHudKey = 'hidden';
         hudEl.classList.add('hidden');
+        hudEl.classList.remove('mp-pvp');
       }
       return;
     }
@@ -125,12 +129,13 @@ export function createMultiplayerManager({
     const pSlot = _peer.slot || (mySlot === 'P1' ? 'P2' : 'P1');
     const hp = Math.max(0, Math.round(_peer.hull));
     const txt = _peer.active
-      ? `SALA ${roomCode} · ${count}/2 · ${pSlot}: ${_peer.dead ? 'DESTRUÍDO' : hp + '% CASCO'}`
+      ? `SALA ${roomCode} · ${count}/2 · ${pSlot}: ${_peer.dead || hp <= 0 ? 'DESTRUÍDO' : hp + '% CASCO'}`
       : `SALA ${roomCode} · 1/2 · AGUARDANDO`;
     if (lastHudKey !== txt) {
       lastHudKey = txt;
       hudEl.textContent = txt;
       hudEl.classList.remove('hidden');
+      hudEl.classList.add('mp-pvp');
     }
   }
 
@@ -162,7 +167,7 @@ export function createMultiplayerManager({
     }
     if (statusText) {
       statusText.textContent = count >= 2
-        ? 'Sala pronta (2/2)'
+        ? 'Arena pronta (2/2)'
         : 'Aguardando 2º jogador (1/2)...';
     }
     if (startBtn) {
@@ -196,6 +201,8 @@ export function createMultiplayerManager({
         mySlot = String(msg.slot || 'P1');
         hostSlot = String(msg.hostSlot || 'P1');
         inMatch = false;
+        matchEnded = false;
+        lastTxHull = -1;
         applyPeerList(msg.players);
         clearCodeError();
         setMsg('');
@@ -224,10 +231,12 @@ export function createMultiplayerManager({
         _peer.score = 0;
         _peer.vel = 0;
         inMatch = true;
+        matchEnded = false;
         modalOpen = false;
         lastTxMs = 0;
+        lastTxHull = -1;
         if (modal) modal.classList.add('hidden');
-        syncHud();
+        syncHud(false);
         if (triggerUiFx) triggerUiFx(startBtn, 'start');
         else if (Sound) { Sound.init(); Sound.ui_start(); }
         if (onMatchStart) {
@@ -235,9 +244,15 @@ export function createMultiplayerManager({
             code: roomCode,
             slot: mySlot,
             seed: msg.seed || 0,
+            rematch: !!msg.rematch,
             players: playersList.slice(),
           });
         }
+        break;
+      }
+      case 'rematch_status': {
+        if (msg.code !== roomCode) break;
+        if (onRematchStatus) onRematchStatus(msg);
         break;
       }
       case 'peer_state': {
@@ -252,16 +267,30 @@ export function createMultiplayerManager({
           _peer.hasSnap = true;
         }
         _peer.vel = Number(msg.v) || 0;
-        _peer.hull = Number.isFinite(msg.h) ? msg.h : _peer.hull;
+        if (Number.isFinite(msg.h)) {
+          _peer.hull = Math.max(0, Math.min(100, msg.h));
+          if (_peer.hull <= 0) _peer.dead = true;
+        }
         _peer.nitro = Number.isFinite(msg.n) ? msg.n : _peer.nitro;
         _peer.score = Number.isFinite(msg.s) ? msg.s : _peer.score;
         _peer.firing = !!msg.f;
         _peer.lastRxMs = performance.now();
+        syncHud(false);
         break;
       }
       case 'peer_event': {
-        if (msg.ev === 'gameover') _peer.dead = true;
-        syncHud();
+        if (msg.ev === 'damage' && msg.d && Number.isFinite(msg.d.hull)) {
+          _peer.hull = Math.max(0, Math.min(100, msg.d.hull));
+          if (_peer.hull <= 0) _peer.dead = true;
+          syncHud(false);
+        }
+        if (msg.ev === 'gameover') {
+          _peer.hull = 0;
+          _peer.dead = true;
+          matchEnded = true;
+          inMatch = false;
+          syncHud(false);
+        }
         if (onPeerEvent) onPeerEvent(msg);
         break;
       }
@@ -269,10 +298,11 @@ export function createMultiplayerManager({
         if (msg.code !== roomCode) break;
         hostSlot = String(msg.hostSlot || mySlot);
         inMatch = false;
+        matchEnded = false;
         applyPeerList(msg.players);
         renderLobby();
         syncHud(true);
-        setMsg('O outro jogador saiu da sala.', true);
+        setMsg('O adversário saiu da sala.', true);
         if (onPeerLeft) onPeerLeft(msg);
         break;
       }
@@ -352,6 +382,7 @@ export function createMultiplayerManager({
           hostSlot = '';
           playersList = [];
           inMatch = false;
+          matchEnded = false;
           resetPeer();
           setBusy(false);
           renderLobby();
@@ -423,6 +454,17 @@ export function createMultiplayerManager({
     return sendJson({ t: 'start' });
   }
 
+  function requestRematch() {
+    if (!roomCode || !ws || ws.readyState !== WebSocket.OPEN) return false;
+    return sendJson({ t: 'rematch' });
+  }
+
+  function markMatchEnded() {
+    inMatch = false;
+    matchEnded = !!roomCode;
+    syncHud(false);
+  }
+
   function leaveRoom(silent) {
     if (ws && ws.readyState === WebSocket.OPEN && roomCode) {
       sendJson({ t: 'leave' });
@@ -432,6 +474,8 @@ export function createMultiplayerManager({
     hostSlot = '';
     playersList = [];
     inMatch = false;
+    matchEnded = false;
+    lastTxHull = -1;
     resetPeer();
     setBusy(false);
     closeSocket();
@@ -456,20 +500,24 @@ export function createMultiplayerManager({
   }
 
   function sendEvent(ev, d) {
-    if (!inMatch || !ws || ws.readyState !== WebSocket.OPEN) return false;
+    if ((!inMatch && ev !== 'gameover') || !ws || ws.readyState !== WebSocket.OPEN) return false;
     return sendJson({ t: 'event', ev, d: d === undefined ? null : d });
   }
 
   function update(dt, nowMs, ref) {
     if (!inMatch || !ref || !ref.ship) {
-      if (ref && ref.remoteShip && ref.remoteShip.visible) ref.remoteShip.visible = false;
-      syncHud(true);
+      if (ref && ref.remoteShip && ref.remoteShip.visible && !matchEnded) ref.remoteShip.visible = false;
+      syncHud(false);
       return;
     }
 
-    // Transmissão throttled (~18 Hz) reusando _txMsg (zero alocações)
-    if (nowMs - lastTxMs >= TX_INTERVAL_MS && ws && ws.readyState === WebSocket.OPEN) {
+    const curHull = Math.max(0, Math.round(ref.hull || 0));
+    const hullChanged = curHull !== lastTxHull;
+
+    // Transmissão throttled (~18 Hz) ou imediata quando o casco muda (zero alocações)
+    if ((hullChanged || nowMs - lastTxMs >= TX_INTERVAL_MS) && ws && ws.readyState === WebSocket.OPEN) {
       lastTxMs = nowMs;
+      lastTxHull = curHull;
       const sp = ref.ship.position;
       const sq = ref.ship.quaternion;
       _txMsg.p[0] = Math.round(sp.x * 1000) / 1000;
@@ -480,14 +528,14 @@ export function createMultiplayerManager({
       _txMsg.q[2] = Math.round(sq.z * 10000) / 10000;
       _txMsg.q[3] = Math.round(sq.w * 10000) / 10000;
       _txMsg.v = Math.round((ref.vel || 0) * 1000) / 1000;
-      _txMsg.h = Math.max(0, Math.round(ref.hull || 0));
+      _txMsg.h = curHull;
       _txMsg.n = Math.max(0, Math.round(ref.nitro || 0));
       _txMsg.s = Math.max(0, Math.round(ref.score || 0));
       _txMsg.f = ref.firing ? 1 : 0;
       sendJson(_txMsg);
     }
 
-    // Interpolação suave da nave remota
+    // Interpolação suave da nave inimiga remota
     const rs = ref.remoteShip;
     if (rs) {
       const show = _peer.active && _peer.hasSnap && !_peer.dead;
@@ -535,14 +583,18 @@ export function createMultiplayerManager({
     createRoom,
     joinRoom,
     startMatch,
+    requestRematch,
+    markMatchEnded,
     sendEvent,
     update,
     isModalOpen: () => modalOpen,
     isInMatch: () => inMatch,
+    isMatchEnded: () => matchEnded,
     isInRoom: () => !!roomCode,
     getState: () => ({
       modalOpen,
       inMatch,
+      matchEnded,
       roomCode,
       mySlot,
       hostSlot,

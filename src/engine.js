@@ -52,7 +52,9 @@ import {
   PHYSICS_CFG,
   R_MAX,
   R_MIN,
+  SHIP_H,
   SHIP_K,
+  SHIP_REF_DIMS,
   SHIP_SCALE,
   SHIP_TAIL,
   SHIP_TAIL_X,
@@ -2862,7 +2864,7 @@ function update(dt) {
     ctx.shieldMat.uniforms.uCenter.value.copy(ctx.ship.position);
     ctx.shieldMat.uniforms.uImpact.value.copy(ctx.shieldImpactDir);
     ctx.shieldGlowMat.opacity = shA * (0.16 + 0.26 * state.shieldPulse);
-    ctx.shieldGlow.scale.setScalar(6.6 * (1 + 0.08 * state.shieldPulse));
+    ctx.shieldGlow.scale.setScalar(18.5 * (1 + 0.08 * state.shieldPulse));
   }
 
   // impulso do motor: 0 parado, cresce com a velocidade (1 = máximo, até 1,6 no nitro)
@@ -2950,7 +2952,15 @@ function update(dt) {
   // ---- câmera: orbita o centro do buraco negro em distância fixa (o buraco negro não sai do lugar);
   // quanto mais rápida a nave, mais a câmera sobe e a nave desce até o centro da tela
   const fpMode = (state.mode === 'playing' || state.mode === 'paused') && state.camView > 0 && (ss.topU || 0) < 0.05;
-  ctx.camera.fov = damp(ctx.camera.fov, playing ? 66 + Math.min(4, state.level * 0.4) + (state.nitroOn ? 4.5 : 0) + spdFrac * 8 + (fpMode && state.camView === 1 ? 6.0 : 0) : 64, 1.5, dt);
+  let targetFov = playing ? 66 + Math.min(4, state.level * 0.4) + (state.nitroOn ? 4.5 : 0) + spdFrac * 8 : 64;
+  if (fpMode && state.camView === 1) {
+    const aspect = Math.max(0.35, ctx.camera.aspect || ((window.innerWidth || 896) / Math.max(1, window.innerHeight || 414)));
+    const fpBase = aspect >= 1.2
+      ? 72
+      : clamp(2 * Math.atan(Math.tan(44 * Math.PI / 180) / aspect) * 180 / Math.PI, 72, 116);
+    targetFov = fpBase + (state.nitroOn ? 4.0 : 0) + spdFrac * 4.0;
+  }
+  ctx.camera.fov = damp(ctx.camera.fov, targetFov, fpMode ? 6.0 : 1.5, dt);
   ctx.camera.updateProjectionMatrix();
   // trava do horizonte: quando o buraco negro é pequeno, a mira sobe só o bastante para a borda de cima
   // dele continuar dentro do quadro (com o horizonte grande, vale a trava original)
@@ -3057,36 +3067,42 @@ function update(dt) {
     _fpRoll = damp(_fpRoll, rollT, 8.0, dt);
     _fpRecoilZ = damp(_fpRecoilZ, recoilT, 14.0, dt);
     const fpActive = (state.mode === 'playing' || state.mode === 'paused') && state.camView > 0 && (ss.topU || 0) < 0.05;
-    // Plano near dinâmico evita clipping do painel/hastes/bico 3D mesmo após atravessar a casca expansiva (0.68×)
-    const wantNear = fpActive ? clamp(drawS * 0.04, 0.004, 0.03) : 0.1;
+    // Plano near dinâmico evita clipping do painel/hastes/mãos/bico 3D mesmo após atravessar a casca expansiva (0.68×)
+    const wantNear = fpActive ? clamp(drawS * 0.08, 0.005, 0.025) : 0.1;
     if (Math.abs(ctx.camera.near - wantNear) > 1e-4) {
       ctx.camera.near = wantNear;
       ctx.camera.updateProjectionMatrix();
     }
     const insideCockpit = fpActive && state.camView === 1;
+    if (ctx.ship.userData.cockpitGroup) ctx.ship.userData.cockpitGroup.visible = insideCockpit;
     if (ctx.ship.userData.canopyMesh) ctx.ship.userData.canopyMesh.visible = !insideCockpit;
-    if (ctx.ship.userData.pilotAnchor) ctx.ship.userData.pilotAnchor.visible = !insideCockpit;
+    if (ctx.ship.userData.pilotExternalGroup) ctx.ship.userData.pilotExternalGroup.visible = !insideCockpit;
     if (fpActive) {
       const F = _camF.set(0, 0, 1).applyQuaternion(ss.q);
       const U = _camU.set(0, 1, 0).applyQuaternion(ss.q);
       const Rgt = _orbR.crossVectors(F, U).normalize();
       if (state.camView === 1) {
-        // Sentado dentro da cabine (v21): altura dos olhos do piloto atrás do painel frontal (z = 0.72..0.94)
+        // Cabine 1ª pessoa Raised Seat (v27): olhos em pilotAnchor (0.78 m acima do assento, 0.15 m acima do topo do painel, 0.55 m do console)
+        const aspect = Math.max(0.35, ctx.camera.aspect || ((window.innerWidth || 896) / Math.max(1, window.innerHeight || 414)));
+        const zPortraitBack = aspect < 1.2 ? -0.18 : 0;
         _cP.copy(ctx.ship.position)
-          .addScaledVector(F, (0.34 - _fpRecoilZ * 0.08) * drawS)
-          .addScaledVector(U, (0.382 + _fpSwayY * 0.028) * drawS)
-          .addScaledVector(Rgt, _fpSwayX * 0.036 * drawS);
+          .addScaledVector(F, (1.44 + zPortraitBack - _fpRecoilZ * 0.06) * drawS)
+          .addScaledVector(U, (1.19 + _fpSwayY * 0.025) * drawS)
+          .addScaledVector(Rgt, _fpSwayX * 0.035 * drawS);
         _cT.copy(_cP)
           .addScaledVector(F, 20)
-          .addScaledVector(U, -0.25 + _fpSwayY * 0.16);
+          .addScaledVector(U, (aspect < 1.2 ? -0.25 : -0.10) + _fpSwayY * 0.14);
         _shakeQ.setFromAxisAngle(F, _fpRoll * 0.85);
         _cUp.copy(U).applyQuaternion(_shakeQ);
+        if (ctx.updateCockpitRig) {
+          ctx.updateCockpitRig(dt, ss.w.y, ss.w.x, ss.w.z, spdFrac, !!state.nitroOn, _fpRecoilZ, state.hull, state.nitro, state.missileCD <= 0, state.bombCD <= 0, state.heat);
+        }
       } else {
-        // Bico / HUD limpa: à frente da ponta do bico 3D (z = 2.05), visão totalmente desobstruída
+        // Bico / HUD limpa: à frente da ponta do bico 3D (z = +6.00 m), visão totalmente desobstruída
         _cP.copy(ctx.ship.position)
-          .addScaledVector(F, (2.22 - _fpRecoilZ * 0.06) * drawS)
-          .addScaledVector(U, (0.13 + _fpSwayY * 0.025) * drawS)
-          .addScaledVector(Rgt, _fpSwayX * 0.025 * drawS);
+          .addScaledVector(F, (6.35 - _fpRecoilZ * 0.16) * drawS)
+          .addScaledVector(U, (0.44 + _fpSwayY * 0.06) * drawS)
+          .addScaledVector(Rgt, _fpSwayX * 0.06 * drawS);
         _cT.copy(_cP).addScaledVector(F, 20);
         _shakeQ.setFromAxisAngle(F, _fpRoll * 0.35);
         _cUp.copy(U).applyQuaternion(_shakeQ);
@@ -3719,6 +3735,7 @@ authMgr = createAuthManager({
       state.best = Math.max(state.best, Number(prof.bestScore) || 0);
     }
     ui.bestMenu.textContent = fmtScore(state.best);
+    if (ctx.setPilotGender) ctx.setPilotGender(prof && prof.gender === 'F' ? 'F' : 'M');
     syncPilotChip(prof);
     setMode('menu');
   },
@@ -3726,6 +3743,7 @@ authMgr = createAuthManager({
     if (prof) {
       state.best = Math.max(state.best, Number(prof.bestScore) || 0);
       ui.bestMenu.textContent = fmtScore(state.best);
+      if (ctx.setPilotGender) ctx.setPilotGender(prof.gender === 'F' ? 'F' : 'M');
       syncPilotChip(prof);
     }
   },
@@ -3735,6 +3753,7 @@ authMgr = createAuthManager({
     if (mpMgr && mpMgr.isModalOpen()) mpMgr.closeModal();
     updateSpawnBasis();
     syncArenaTeamPalettes();
+    if (ctx.setPilotGender) ctx.setPilotGender('M');
     state.tutorial = false;
     ctx.setCfg(false);
     syncPilotChip(null);
@@ -3867,6 +3886,8 @@ window.__HORIZONTE__ = {
   getDiffDustCount: ctx.getDiffDustCount, diffShellMesh: ctx.diffShellMesh, DIFF_SHELL_CFG,
   BH_ZONE_CFG, disk: ctx.disk, photonRing: ctx.photonRing, bhFatalR, bhCritR,
   cockpitGroup: ctx.ship.userData.cockpitGroup, pilotAnchor: ctx.ship.userData.pilotAnchor,
+  cockpitRig: ctx.cockpitRig, pilotExternalGroup: ctx.pilotExternalGroup,
+  setPilotGender: ctx.setPilotGender, SHIP_REF_DIMS,
   auth: authMgr,
   mp: mpMgr,
   remoteShip: ctx.remoteShip,

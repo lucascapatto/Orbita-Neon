@@ -8,9 +8,22 @@ export const LEVELS = 5;                               // estágios de dificulda
 /* escala da nave em relação ao buraco negro: a nave encolhe de novo (0,46 → 0,30). Com a velocidade que
    ela voa agora, um casco menor no quadro faz a velocidade parecer o que é: ~25% da altura da tela e
    1/58 da volta da casca no tamanho máximo. */
-export const SHIP_BASE = 0.62;      // escala antiga
-export const SHIP_SCALE = 0.30;     // a nave menor na tela: a volta na casca passa mais depressa em tamanhos de nave
-export const SHIP_K = SHIP_SCALE / SHIP_BASE;
+export const SHIP_BASE = 0.62;      // escala antiga (referência física)
+export const SHIP_SCALE = 0.115;    // v27: multiplicador único (1 unidade local = 1 metro real → 12.0 × 8.4 × 3.2 m)
+export const SHIP_K = 0.30 / SHIP_BASE;   // preserva 100% da física, sk() e distância de câmera em 3ª pessoa
+export const SHIP_REF_DIMS = {
+  length: 12.0,
+  wingspan: 8.4,
+  height: 3.2,
+  cockpitLen: 2.8,
+  cockpitInnerW: 1.05,
+  pilotHeightM: 1.75,
+  pilotHeightF: 1.65,
+  eyeAboveSeat: 0.78,
+  eyeAboveDash: 0.15,
+  eyeToDash: 0.55,
+  stickToThrottle: 0.70,
+};
 /* escala realista: o buraco negro é pequeno em 0 pontos (raio 0,3) e cresce até 5,2 na pontuação máxima;
    a nave, os asteroides, os tiros e tudo o que voa encolhem na mesma proporção (wscale), e a velocidade
    máxima da nave passa a ser a velocidade de uma órbita circular real na casca: v = c·√(R/(2·casca)). */
@@ -26,9 +39,10 @@ export const MATCH_TIME = 3600;                        // teto do relógio: 60 m
 // Nave, céu e partículas
 export const SKY_R = 780;
 export const INFALL_N = 300;
-export const SHIP_TAIL = 1.96;     // distância do centro ao escapamento traseiro (rastro dos motores)
-export const SHIP_TAIL_X = 0;      // um único propulsor central: o rastro sai do meio
-export const SHIP_W = 4.32;                        // largura do modelo da nave (unidades, antes da escala)
+export const SHIP_TAIL = 5.65;     // v27: distância do centro ao escapamento traseiro (m)
+export const SHIP_TAIL_X = 0;      // propulsor principal central
+export const SHIP_W = 8.4;         // v27: envergadura real do modelo (m)
+export const SHIP_H = 3.2;         // v27: altura total real do modelo (m)
 export const P_MAX = 1400;
 export const PUFF_MAX = 16;
 export const GRAIN_MAX = 300;
@@ -114,7 +128,7 @@ export const HEAT_RESUME = 0.30; // a que ponto do aquecimento o canhão libera 
 export const MISSILE_MAX = 3;
 // tamanho real do míssil em relação à nave (300 m, conforme a escala do jogo): ~15 m de comprimento
 export const MISSILE_REAL_M = 30;          // comprimento real do míssil (m) — 1/10 da nave de 300 m
-export const SHIP_MODEL_LEN = 4.10;        // comprimento do modelo da nave (nariz 2,05 → cauda -2,05), em unidades do modelo
+export const SHIP_MODEL_LEN = 12.0;        // v27: comprimento real do modelo da nave (nariz +6.0 → cauda -6.0 m)
 export const MISSILE_MODEL_LEN = 1.26;     // comprimento do modelo do míssil (nariz 0,60 → bocal -0,66), em unidades do modelo
 export const BOMB_ONDA = 0.9, BOMB_POR_QUADRO = 3;      // s até o alcance máximo; teto de destruições por quadro
 export const BOMB_FX_T = 1.3;                       // duração (s)

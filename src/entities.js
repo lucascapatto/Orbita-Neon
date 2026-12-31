@@ -67,6 +67,7 @@ import {
   P_MAX,
   RIP_N,
   SHIP_MODEL_LEN,
+  SHIP_REF_DIMS,
   SHIP_SCALE,
   SHIP_TAIL,
   SHIP_TAIL_X,
@@ -380,15 +381,15 @@ function makeShipPbrMaps() {
 }
 const shipPbrMaps = makeShipPbrMaps();
 
-// Geometrias compartilhadas do jato de plasma animado e pequenos greebles repetidos
-const plasmaOuterGeo = new T.CylinderGeometry(0.165, 0.015, 1.15, 14, 10, true);
-plasmaOuterGeo.translate(0, -0.575, 0);
+// Geometrias compartilhadas do jato de plasma animado e pequenos greebles repetidos (escala real v27 em metros)
+const plasmaOuterGeo = new T.CylinderGeometry(0.48, 0.05, 3.3, 14, 10, true);
+plasmaOuterGeo.translate(0, -1.65, 0);
 plasmaOuterGeo.rotateX(Math.PI / 2);
-const plasmaCoreGeo = new T.CylinderGeometry(0.088, 0.008, 0.78, 10, 6, true);
-plasmaCoreGeo.translate(0, -0.39, 0);
+const plasmaCoreGeo = new T.CylinderGeometry(0.26, 0.025, 2.2, 10, 6, true);
+plasmaCoreGeo.translate(0, -1.10, 0);
 plasmaCoreGeo.rotateX(Math.PI / 2);
-const petalGeoShared = new T.BoxGeometry(0.088, 0.024, 0.24);
-const actuatorGeoShared = new T.BoxGeometry(0.022, 0.028, 0.14);
+const petalGeoShared = new T.BoxGeometry(0.24, 0.07, 0.68);
+const actuatorGeoShared = new T.BoxGeometry(0.065, 0.08, 0.40);
 
 const PLASMA_VERT = `
   uniform float uTime;
@@ -438,7 +439,7 @@ const PLASMA_FRAG = `
 
 function makePlasmaExhaust(isBoss) {
   const group = new T.Group();
-  group.position.set(0, 0.11, -2.02);
+  group.position.set(0, 0.28, -5.78);
   const mkMat = (isCore) => new T.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -487,24 +488,25 @@ function updatePlasmaExhaust(grp, time, thrust, nitroOn, dt) {
   ou.uNitro.value = cu.uNitro.value = ex.smoothNitro;
 }
 
-// Paletas pré-definidas por equipe (P1/Solo/Tutorial = Azul/Ciano, P2 = Vermelho/Laranja)
+// Paletas pré-definidas por equipe (P1/Solo/Tutorial = Preto fosco + Azul/Ciano, P2 = Vermelho/Laranja)
 const SHIP_TEAM_PALETTES = {
   blue: {
-    hull: 0x6b7888, hullEm: 0x0b1622,
-    wing: 0x566372, wingEm: 0x08111a,
-    plate: 0x44505e, accent: 0x7e8ea0, dark: 0x1b232c,
-    glow: 0x6fe6ff, nozzle: 0xb6f8ff,
-    glass: 0x091c2a, glassEm: 0x0b4a60,
-    line: 0x0c1116, frame: 0x8b9aa8,
+    hull: 0x26303c, hullEm: 0x07121c,
+    wing: 0x1d2530, wingEm: 0x050e17,
+    plate: 0x151c25, accent: 0x3b4859, dark: 0x0f141c,
+    glow: 0x00f0ff, nozzle: 0xb6f8ff,
+    glass: 0x081a28, glassEm: 0x0b4a60,
+    line: 0x090e14, frame: 0x5c6e80,
     dashGreen: 0x5dffb2, dashAmber: 0xffb84d,
     spriteGlow: 0x6fdcff,
     exCore: 0xcfffff, exMid: 0x1fdcff, exEdge: 0x0b3dff,
     laser: 0xa8f0ff, flash: 0x56d8ff,
+    suit: 0x12161e, gloveGlow: 0x00f0ff,
   },
   red: {
     hull: 0xa62028, hullEm: 0x2a0508,
     wing: 0x841820, wingEm: 0x200406,
-    plate: 0x68141a, accent: 0xb83840, dark: 0x2a080d,
+    plate: 0x68141a, accent: 0xb83840, dark: 0x24080d,
     glow: 0xff4a38, nozzle: 0xff9e7a,
     glass: 0x240508, glassEm: 0x661010,
     line: 0x2b0407, frame: 0xb05058,
@@ -512,11 +514,12 @@ const SHIP_TEAM_PALETTES = {
     spriteGlow: 0xff3b3b,
     exCore: 0xffeed2, exMid: 0xff422e, exEdge: 0x8f0a16,
     laser: 0xff5a48, flash: 0xff4a38,
+    suit: 0x141216, gloveGlow: 0xff4a38,
   },
 };
 let localMissileMats = null;
 
-function buildShip(grp, glows, isBoss, isEnemy) {
+function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
   const enemy = !!isBoss || !!isEnemy;
   const pal = enemy ? SHIP_TEAM_PALETTES.red : SHIP_TEAM_PALETTES.blue;
   // Materiais PBR procedurais com aparência de metal aeroespacial gasto (reutilizando texturas compartilhadas)
@@ -582,6 +585,8 @@ function buildShip(grp, glows, isBoss, isEnemy) {
   });
   const lineMat = new T.LineBasicMaterial({ color: pal.line });
   const frameMat = new T.LineBasicMaterial({ color: pal.frame });
+  const dashGreenMat = new T.MeshBasicMaterial({ color: pal.dashGreen, side: T.DoubleSide });
+  const dashAmberMat = new T.MeshBasicMaterial({ color: pal.dashAmber, side: T.DoubleSide });
   const glowCol = pal.spriteGlow;
   grp.userData.team = enemy ? 'red' : 'blue';
   grp.userData.hullColorHex = hullHex;
@@ -634,15 +639,21 @@ function buildShip(grp, glows, isBoss, isEnemy) {
     return m;
   };
 
-  // ---- fuselagem: bico em cinzel, quinas facetadas
-  // z, altura do dorso, [x,y] do ombro, x e y da quina lateral, fundo da quilha
+  // ---- fuselagem unificada v27 (1 unidade = 1 metro): comprimento 12.0 m (z: -6.00 .. +6.00), envergadura 8.4 m (x: ±4.20), altura 3.2 m (y: -0.75 .. +2.45)
+  // Bico em cinzel angular descendo de y=0.88 (z=+2.22) até y=0.48 (z=+6.00) para a ponta fina aparecer logo acima do console central em 1ª pessoa.
+  // A seção entre z=0.55 e z=2.12 é rebaixada no dorso (y=0.56) formando a banheira real do cockpit (sem atravessar mostradores, botões ou piloto).
+  // z, dorso, [x,y] ombro, [x,y] quina lateral, quilha inferior
   const F = [
-    [2.05, 0.015, 0.10, 0.005, 0.14, -0.02, -0.05],
-    [1.55, 0.125, 0.23, 0.095, 0.42, -0.01, -0.13],
-    [0.90, 0.205, 0.34, 0.155, 0.70, 0.00, -0.19],
-    [0.10, 0.265, 0.39, 0.210, 0.72, 0.02, -0.21],
-    [-0.70, 0.295, 0.36, 0.220, 0.64, 0.03, -0.20],
-    [-1.50, 0.200, 0.27, 0.150, 0.46, 0.02, -0.13],
+    [6.00, 0.48, 0.16, 0.36, 0.22, 0.18, 0.12],
+    [4.60, 0.70, 0.42, 0.52, 0.68, 0.16, -0.14],
+    [3.35, 0.85, 0.64, 0.58, 1.04, 0.14, -0.34],
+    [2.22, 0.88, 0.72, 0.62, 1.18, 0.10, -0.46],
+    [2.12, 0.56, 0.72, 0.60, 1.18, 0.10, -0.46],
+    [0.55, 0.56, 0.82, 0.62, 1.24, 0.08, -0.52],
+    [0.45, 0.90, 0.82, 0.66, 1.24, 0.08, -0.52],
+    [-2.20, 0.96, 0.84, 0.68, 1.20, 0.06, -0.54],
+    [-4.30, 0.84, 0.74, 0.58, 1.04, 0.05, -0.46],
+    [-5.55, 0.66, 0.58, 0.46, 0.84, 0.04, -0.32],
   ];
   edges(add(shipLoftGeo(F.map((s) => ({ z: s[0], ring: [[0, s[1]], [s[2], s[3]], [s[4], s[5]], [0, s[6]]] }))), hullMat));
   const at = (z) => {                                  // seção da fuselagem interpolada em z
@@ -651,182 +662,364 @@ function buildShip(grp, glows, isBoss, isEnemy) {
     const k = ctx.clamp((F[i][0] - z) / (F[i][0] - F[i + 1][0]), 0, 1);
     return F[i].map((v, j) => v + (F[i + 1][j] - v) * k);
   };
-  const skin = (sx, z, t) => { const s = at(z); return [sx * (s[2] + (s[4] - s[2]) * t), s[3] + (s[5] - s[3]) * t + 0.024, z]; };
+  const skin = (sx, z, t) => { const s = at(z); return [sx * (s[2] + (s[4] - s[2]) * t), s[3] + (s[5] - s[3]) * t + 0.045, z]; };
 
-  const wTop = (x) => 0.095 - 0.055 * ctx.clamp((x - 0.5) / 1.7, 0, 1);
-  const wBot = (x) => -0.085 + 0.045 * ctx.clamp((x - 0.5) / 1.7, 0, 1);
-  const wp = (x, z) => [x, wTop(x) + 0.012, z];
+  const wTop = (x) => 0.24 - 0.12 * ctx.clamp((x - 1.2) / 3.0, 0, 1);
+  const wBot = (x) => -0.14 + 0.07 * ctx.clamp((x - 1.2) / 3.0, 0, 1);
+  const wp = (x, z) => [x, wTop(x) + 0.025, z];
 
   [-1, 1].forEach((sx) => {
     const side = new T.Group();
     side.scale.x = sx;
     grp.add(side);
-    // ---- asa em delta com a ponta cortada
-    slab([[0.50, 0.85], [0.95, 0.18], [2.16, -0.96], [2.11, -1.38], [1.30, -1.42], [0.45, -1.64]], wTop, wBot, wingMat, side);
-    // placas em relevo e linhas de painel
-    slab([[0.82, -0.22], [1.20, -0.34], [1.62, -0.80], [1.40, -1.02], [0.86, -0.92]], (x) => wTop(x) + 0.018, wTop, plateMat, side);
-    slab([[1.05, -1.15], [1.95, -1.24], [1.92, -1.33], [1.08, -1.36]], (x) => wTop(x) + 0.012, wTop, plateMat, side);
-    lines([wp(0.95, 0.18), wp(1.25, -0.34), wp(2.10, -1.02)], side);
-    lines([wp(0.75, -1.08), wp(2.12, -1.22)], side);
-    lines([wp(1.30, -1.42), wp(1.15, -0.95), wp(1.20, -0.34)], side);
-    lines([wp(1.65, -0.50), wp(1.62, -1.12)], side);
-    for (let i = 0; i < 4; i++) box(0.018, 0.012, 0.11, darkMat, side, 1.72 + i * 0.05, wTop(1.8) + 0.008, -0.86 - i * 0.035);
-    // Greebles: placa chanfrada sobreposta no ombro da fuselagem + friso metálico de reforço
-    slab([[0.30, 0.25], [0.56, 0.08], [0.60, -0.68], [0.36, -0.92]], (x, z) => at(z)[1] * 0.72 + 0.045, (x, z) => at(z)[1] * 0.60, plateMat, side);
-    box(0.045, 0.022, 0.72, accentMat, side, 0.44, 0.22, -0.32).rotation.y = -0.05;
-    // Greebles: entrada de ar lateral (intake) com cavidade escura, aleta divisora e filete interno
-    const intake = box(0.20, 0.15, 0.46, plateMat, side, 0.58, 0.04, 0.30);
+    // ---- asa em delta angular até x = ±4.20 (envergadura total exata: 8.40 m)
+    slab([[1.05, 1.95], [1.92, 0.55], [4.20, -2.55], [4.08, -3.55], [2.45, -3.65], [0.95, -4.45]], wTop, wBot, wingMat, side);
+    // placas em relevo e linhas de painel (prancha ortográfica)
+    slab([[1.65, -0.55], [2.48, -0.92], [3.35, -2.15], [2.85, -2.70], [1.72, -2.42]], (x) => wTop(x) + 0.045, wTop, plateMat, side);
+    slab([[2.15, -2.95], [3.78, -3.20], [3.72, -3.42], [2.22, -3.48]], (x) => wTop(x) + 0.032, wTop, plateMat, side);
+    lines([wp(1.92, 0.55), wp(2.55, -0.92), wp(4.06, -2.68)], side);
+    lines([wp(1.52, -2.78), wp(4.08, -3.12)], side);
+    lines([wp(2.45, -3.65), wp(2.32, -2.45), wp(2.48, -0.92)], side);
+    // entrantes/grelhas traseiras superiores
+    for (let i = 0; i < 4; i++) box(0.055, 0.035, 0.28, darkMat, side, 3.12 + i * 0.14, wTop(3.3) + 0.02, -2.28 - i * 0.11);
+    // carenagem chanfrada sobre o ombro + friso metálico
+    slab([[0.64, 0.90], [1.26, 0.35], [1.34, -1.95], [0.76, -2.55]], (x, z) => at(z)[1] * 0.78 + 0.08, (x, z) => at(z)[1] * 0.62, plateMat, side);
+    box(0.11, 0.06, 2.05, accentMat, side, 1.02, 0.64, -0.92).rotation.y = -0.05;
+    // entradas de ar duplas dianteiras (fiel à vista frontal/lateral da prancha)
+    const intake = box(0.68, 0.52, 1.55, plateMat, side, 1.45, 0.18, 2.40);
     intake.rotation.set(0.03, -0.10, 0.08);
     edges(intake);
-    box(0.145, 0.105, 0.06, darkMat, side, 0.595, 0.038, 0.52).rotation.y = -0.10;
-    box(0.022, 0.115, 0.24, accentMat, side, 0.59, 0.038, 0.43).rotation.y = -0.10;
-    box(0.125, 0.016, 0.03, glowMat, side, 0.592, 0.072, 0.535).rotation.y = -0.10;
-    // Greebles: estabilizador traseiro inclinado (twin canted tail fin) + filete no bordo de fuga
+    box(0.50, 0.36, 0.16, darkMat, side, 1.49, 0.16, 3.14).rotation.y = -0.10;
+    box(0.06, 0.38, 0.68, accentMat, side, 1.48, 0.16, 2.86).rotation.y = -0.10;
+    box(0.44, 0.045, 0.08, glowMat, side, 1.48, 0.29, 3.19).rotation.y = -0.10;
+    // carenagem de escape lateral auxiliar (prancha vista traseira)
+    box(0.64, 0.36, 1.65, plateMat, side, 1.24, 0.20, -4.65);
+    box(0.46, 0.18, 0.08, glowMat, side, 1.24, 0.20, -5.50);
+    box(0.40, 0.12, 0.06, nozzleMat, side, 1.24, 0.20, -5.52);
+    // derivas traseiras inclinadas duplas (topo exato y = +2.45 m)
     const fin = new T.Group();
-    fin.position.set(0.72, 0.10, -1.24);
+    fin.position.set(1.48, 0.68, -3.75);
     fin.rotation.z = -0.34;
     side.add(fin);
-    slab([[-0.03, 0.30], [0.03, 0.30], [0.03, -0.36], [-0.03, -0.36]], () => 0.42, () => 0.0, plateMat, fin);
-    box(0.085, 0.045, 0.56, accentMat, fin, 0, 0.025, -0.03);
-    box(0.022, 0.36, 0.036, glowMat, fin, 0, 0.20, -0.35);
-    // Greebles: winglet sutil na ponta da asa
-    const winglet = box(0.035, 0.16, 0.36, accentMat, side, 2.13, 0.085, -1.17);
-    winglet.rotation.z = -0.45;
+    slab([[-0.08, 0.88], [0.08, 0.88], [0.08, -1.06], [-0.08, -1.06]], () => 1.88, () => 0.0, plateMat, fin);
+    box(0.18, 0.12, 1.56, accentMat, fin, 0, 0.06, -0.06);
+    box(0.055, 1.62, 0.085, glowMat, fin, 0, 0.88, -1.00);
+    // quilhas ventrais angulares (base exata y = -0.75 m → altura total exata 3.20 m)
+    const vFin = box(0.075, 0.56, 1.25, plateMat, side, 1.38, -0.46, -3.45);
+    vFin.rotation.z = 0.28;
+    edges(vFin);
+    box(0.045, 0.42, 0.065, glowMat, side, 1.44, -0.50, -4.05).rotation.z = 0.28;
+    // winglet na ponta da asa
+    const winglet = box(0.09, 0.42, 0.96, accentMat, side, 4.14, 0.24, -3.05);
+    winglet.rotation.z = -0.44;
     edges(winglet);
-    // Detalhe exclusivo do chefe: canards dianteiros agressivos
+    // canards dianteiros agressivos (chefe do nível 5)
     if (isBoss) {
-      slab([[0.22, 1.56], [0.60, 1.24], [0.54, 1.06], [0.24, 1.18]], () => 0.055, () => 0.005, accentMat, side);
-      strip([[0.28, 0.06, 1.48], [0.56, 0.06, 1.22]], 0.022, side);
+      slab([[0.58, 4.35], [1.62, 3.45], [1.46, 2.92], [0.64, 3.25]], () => 0.18, () => 0.04, accentMat, side);
+      strip([[0.72, 0.20, 4.12], [1.50, 0.20, 3.40]], 0.055, side);
     }
-    // faixa ciano: sai da fuselagem, atravessa a asa e dobra para a ponta
-    strip([wp(0.74, 0.34), wp(1.14, -0.52), wp(1.92, -1.08), wp(2.13, -0.99)], 0.052, side);
-    box(0.035, 0.03, 0.09, glowMat, side, 2.14, 0.0, -1.30);
-    // canhão sob a asa: casulo, cano longo que passa do bordo de ataque, anéis e boca luminosa
-    const tube = (r0, r1, len, z, mat) => { const m = add(new T.CylinderGeometry(r0 * 0.85, r1 * 0.85, len, 10), mat, side, 1.45, -0.16, z); m.rotation.x = Math.PI / 2; };
-    box(0.11, 0.09, 0.32, darkMat, side, 1.45, -0.085, -0.72);      // suporte preso à asa
-    tube(0.115, 0.115, 0.70, -0.72, plateMat);                      // casulo
-    tube(0.06, 0.115, 0.18, -1.16, darkMat);                        // traseira afilada
-    tube(0.062, 0.062, 0.64, -0.05, darkMat);                       // cano
-    tube(0.086, 0.086, 0.07, -0.30, accentMat);
-    tube(0.082, 0.082, 0.12, 0.30, accentMat);                      // freio de boca
-    tube(0.045, 0.045, 0.04, 0.37, glowMat);
-    box(0.03, 0.03, 0.46, glowMat, side, 1.548, -0.16, -0.72);      // filete de energia
-    // faixas do bico e da quina dianteira
-    strip([skin(sx, 1.38, 1.0), skin(sx, 1.15, 0.86), skin(sx, 0.90, 0.72), skin(sx, 0.50, 0.55), skin(sx, 0.10, 0.34), skin(sx, -0.12, 0.30)], 0.048);
-    strip([skin(sx, 1.78, 0.97), skin(sx, 1.55, 0.97)], 0.03);
-    lines([skin(sx, 1.90, 0.1), skin(sx, 1.20, 0.15), skin(sx, 0.55, 0.05)]);
-    box(0.09, 0.02, 0.17, darkMat, null, sx * 0.46, skin(sx, 0.95, 0.4)[1], 0.95).rotation.y = sx * -0.35;
-    const port = add(new T.TorusGeometry(0.045, 0.018, 6, 12), darkMat, null, sx * 0.66, -0.035, 0.62);
-    port.rotation.y = sx * 1.2;
-
-    // trilhos ao lado do cockpit
-    box(0.06, 0.07, 0.80, plateMat, null, sx * 0.235, 0.215, 0.40).rotation.set(0.06, sx * -0.07, 0);
+    // filetes neon contínuos nas asas (vistas superior e inferior da prancha)
+    strip([wp(1.56, 0.92), wp(2.38, -1.42), wp(3.78, -2.86), wp(4.14, -2.62)], 0.095, side);
+    strip([[1.76, wBot(1.76) - 0.02, -0.20], [3.86, wBot(3.86) - 0.02, -2.86]], 0.06, side);
+    box(0.09, 0.07, 0.26, glowMat, side, 4.16, 0.02, -3.38);
+    // canhão sob a asa (x = ±2.85, y = -0.28, boca em z = +0.85)
+    const tube = (r0, r1, len, z, mat) => { const m = add(new T.CylinderGeometry(r0, r1, len, 10), mat, side, 2.85, -0.28, z); m.rotation.x = Math.PI / 2; };
+    box(0.24, 0.22, 0.82, darkMat, side, 2.85, -0.14, -1.65);
+    tube(0.20, 0.20, 1.75, -1.65, plateMat);
+    tube(0.11, 0.20, 0.48, -2.72, darkMat);
+    tube(0.11, 0.11, 1.65, 0.02, darkMat);
+    tube(0.15, 0.15, 0.18, -0.58, accentMat);
+    tube(0.14, 0.14, 0.28, 0.68, accentMat);
+    tube(0.08, 0.08, 0.12, 0.86, glowMat);
+    box(0.06, 0.06, 1.25, glowMat, side, 3.04, -0.28, -1.65);
+    // filetes neon laterais ao longo do bico e fuselagem (visíveis na ponta em 1ª pessoa)
+    strip([skin(sx, 5.65, 0.90), skin(sx, 4.60, 0.88), skin(sx, 3.35, 0.82), skin(sx, 2.25, 0.68), skin(sx, 0.55, 0.42), skin(sx, -1.80, 0.34)], 0.065);
+    lines([skin(sx, 5.75, 0.15), skin(sx, 3.40, 0.20), skin(sx, 0.55, 0.12)]);
+    // trilhos laterais da moldura do canopy
+    box(0.14, 0.12, 2.80, plateMat, null, sx * 0.62, 0.84, 1.95).rotation.x = 0.04;
   });
 
-  // ---- cockpit modular (v21): cockpitGroup + pilotAnchor + painel interno voltado para o piloto
-  const cockpitGroup = new T.Group();
-  cockpitGroup.name = 'cockpitGroup';
-  grp.add(cockpitGroup);
-  const pilotAnchor = new T.Group();
-  pilotAnchor.name = 'pilotAnchor';
-  pilotAnchor.position.set(0, 0.25, 0.34); // encaixe futuro para personagem/piloto
-  cockpitGroup.add(pilotAnchor);
-
-  // Encosto do banco recuado atrás dos olhos do piloto para não obstruir a câmera interna
-  box(0.11, 0.12, 0.06, darkMat, cockpitGroup, 0, 0.275, 0.24);
-
-  // Materiais auto-iluminados leves para os displays internos do painel
-  const dashGreenMat = new T.MeshBasicMaterial({ color: enemy ? 0xff7055 : 0x5dffb2, side: T.DoubleSide });
-  const dashAmberMat = new T.MeshBasicMaterial({ color: enemy ? 0xffb347 : 0xffb84d, side: T.DoubleSide });
-  const dashFrameMat = darkMat;
-
-  // Console/painel frontal 3D voltado para o piloto (z = 0.72..0.94)
-  const dashBase = box(0.34, 0.065, 0.18, darkMat, cockpitGroup, 0, 0.248, 0.80);
-  edges(dashBase);
-  const glareShield = box(0.36, 0.016, 0.14, plateMat, cockpitGroup, 0, 0.286, 0.80);
-  edges(glareShield);
-  box(0.28, 0.006, 0.008, glowMat, cockpitGroup, 0, 0.294, 0.745);
-
-  // Display central (radar/horizonte) inclinado para o piloto (à frente da face traseira z = 0.71)
-  box(0.125, 0.046, 0.012, dashFrameMat, cockpitGroup, 0, 0.262, 0.702).rotation.x = -0.25;
-  box(0.106, 0.032, 0.006, glowMat, cockpitGroup, 0, 0.263, 0.694).rotation.x = -0.25;
-  box(0.068, 0.004, 0.006, dashFrameMat, cockpitGroup, 0, 0.264, 0.690).rotation.x = -0.25;
-
-  // Display esquerdo (casco/energia) inclinado para o piloto
-  box(0.072, 0.036, 0.012, dashFrameMat, cockpitGroup, -0.114, 0.258, 0.702).rotation.set(-0.22, 0.26, 0);
-  box(0.056, 0.022, 0.006, dashGreenMat, cockpitGroup, -0.112, 0.259, 0.695).rotation.set(-0.22, 0.26, 0);
-
-  // Display direito (armas/nitro) inclinado para o piloto
-  box(0.072, 0.036, 0.012, dashFrameMat, cockpitGroup, 0.114, 0.258, 0.702).rotation.set(-0.22, -0.26, 0);
-  box(0.056, 0.022, 0.006, dashAmberMat, cockpitGroup, 0.112, 0.259, 0.695).rotation.set(-0.22, -0.26, 0);
-
-  // Consoles laterais internos e hastes do arco do canopy (bordas laterais livres da mira)
-  [-1, 1].forEach((sx) => {
-    box(0.052, 0.044, 0.34, darkMat, cockpitGroup, sx * 0.175, 0.244, 0.56);
-    box(0.010, 0.007, 0.26, glowMat, cockpitGroup, sx * 0.154, 0.268, 0.57);
-    const strut = box(0.014, 0.145, 0.016, plateMat, cockpitGroup, sx * 0.172, 0.332, 0.68);
-    strut.rotation.set(-0.62, 0, sx * 0.26);
-  });
-
-  // Cúpula externa do canopy (oculta apenas enquanto sentado dentro da cabine no modo 1)
-  const C = [[1.42, 0.035, 0.02], [1.00, 0.16, 0.105], [0.52, 0.215, 0.165], [0.16, 0.20, 0.14], [-0.02, 0.16, 0.095]];
-  const canopy = add(shipLoftGeo(C.map(([z, w, h]) => {
-    const b = at(z)[1] - 0.012;
-    return { z, ring: [[0, b + h], [w * 0.62, b + h * 0.78], [w, b - 0.02], [0, b - 0.03]] };
-  })), glassMat);
-  edges(canopy, frameMat);
-  grp.userData.cockpitGroup = cockpitGroup;
-  grp.userData.pilotAnchor = pilotAnchor;
-  grp.userData.canopyMesh = canopy;
-  grp.userData.canopyMat = glassMat;
-  // ---- dorso: espinha, caixa de sensores, escotilha, reforços laterais e grelhas
-  slab([[-0.17, -0.02], [0.17, -0.02], [0.23, -0.55], [0.14, -1.05], [-0.14, -1.05], [-0.23, -0.55]], (x, z) => at(z)[1] + 0.045, (x, z) => at(z)[1] - 0.06, plateMat);
-  box(0.16, 0.07, 0.24, darkMat, null, 0, 0.345, -0.88);
-  box(0.08, 0.03, 0.10, accentMat, null, 0, 0.385, -0.86);
-  box(0.13, 0.016, 0.18, accentMat, null, 0, at(-0.50)[1] + 0.056, -0.50);
-  [-1, 1].forEach((sx) => box(0.028, 0.034, 0.54, accentMat, null, sx * 0.16, 0.325, -0.56));
-  for (let i = 0; i < 5; i++) box(0.20, 0.014, 0.022, darkMat, null, 0, 0.335, -1.06 - i * 0.045);
-  box(0.12, 0.012, 0.14, darkMat, null, 0, at(-0.32)[1] + 0.05, -0.32);
-  // Crista/antena dorsal exclusiva do chefe para leitura imediata de silhueta
+  // ---- dorso traseiro: espinha angular, grelhas e reforços
+  slab([[-0.44, 0.58], [0.44, 0.58], [0.60, -1.55], [0.40, -3.55], [-0.40, -3.55], [-0.60, -1.55]], (x, z) => at(z)[1] + 0.12, (x, z) => at(z)[1] - 0.10, plateMat);
+  box(0.46, 0.18, 0.72, darkMat, null, 0, 1.06, -2.55);
+  box(0.24, 0.08, 0.30, accentMat, null, 0, 1.18, -2.48);
+  for (let i = 0; i < 5; i++) box(0.54, 0.04, 0.08, darkMat, null, 0, 1.02, -3.15 - i * 0.16);
+  // Crista dorsal exclusiva do chefe
   if (isBoss) {
-    box(0.032, 0.20, 0.42, accentMat, null, 0, 0.45, -0.68).rotation.x = 0.28;
-    box(0.020, 0.032, 0.34, glowMat, null, 0, 0.52, -0.78).rotation.x = 0.28;
+    box(0.10, 0.55, 1.18, accentMat, null, 0, 1.38, -2.05).rotation.x = 0.26;
+    box(0.06, 0.09, 0.92, glowMat, null, 0, 1.58, -2.35).rotation.x = 0.26;
   }
 
-  // ---- propulsor redondo central vetorial detalhado (12 pétalas + 12 atuadores + anéis)
-  const cyl = (r1, r2, len, z, mat) => { const m = add(new T.CylinderGeometry(r1, r2, len, 18, 1, true), mat, null, 0, 0.11, z); m.rotation.x = Math.PI / 2; return m; };
-  edges(cyl(0.22, 0.25, 0.34, -1.48, hullMat));
-  edges(cyl(0.27, 0.27, 0.16, -1.73, plateMat));
-  cyl(0.23, 0.285, 0.24, -1.93, darkMat);
-  [-1.63, -1.82].forEach((z) => add(new T.TorusGeometry(0.262, 0.018, 8, 28), glowMat, null, 0, 0.11, z));
+  // ---- propulsor redondo central vetorial detalhado (12 pétalas + atuadores + anéis brilhantes)
+  const cyl = (r1, r2, len, z, mat) => { const m = add(new T.CylinderGeometry(r1, r2, len, 20, 1, true), mat, null, 0, 0.28, z); m.rotation.x = Math.PI / 2; return m; };
+  edges(cyl(0.62, 0.70, 0.78, -4.45, hullMat));
+  edges(cyl(0.76, 0.76, 0.44, -5.06, plateMat));
+  cyl(0.66, 0.80, 0.62, -5.56, darkMat);
+  [-4.76, -5.30].forEach((z) => add(new T.TorusGeometry(0.74, 0.048, 8, 28), glowMat, null, 0, 0.28, z));
   for (let i = 0; i < 12; i++) {
     const a = i * Math.PI / 6;
     const ca = Math.cos(a), sa = Math.sin(a);
-    // Pétala vetorial convergente (geometria compartilhada)
     const pHolder = new T.Group();
-    pHolder.position.set(ca * 0.26, 0.11 + sa * 0.26, -1.95);
+    pHolder.position.set(ca * 0.74, 0.28 + sa * 0.74, -5.62);
     pHolder.rotation.z = a + Math.PI / 2;
     const petal = new T.Mesh(petalGeoShared, i % 2 === 0 ? plateMat : accentMat);
     petal.rotation.x = 0.20;
     pHolder.add(petal);
     grp.add(pHolder);
-    // Atuador hidráulico entre anel e pétala (geometria compartilhada)
     const aHolder = new T.Group();
-    aHolder.position.set(ca * 0.286, 0.11 + sa * 0.286, -1.80);
+    aHolder.position.set(ca * 0.81, 0.28 + sa * 0.81, -5.20);
     aHolder.rotation.z = a + Math.PI / 2;
     aHolder.add(new T.Mesh(actuatorGeoShared, darkMat));
     grp.add(aHolder);
   }
-  add(new T.TorusGeometry(0.205, 0.012, 6, 24), glowMat, null, 0, 0.11, -1.96);
-  add(new T.RingGeometry(0.11, 0.215, 22), nozzleMat, null, 0, 0.11, -2.01);
-  add(new T.CircleGeometry(0.22, 20), nozzleMat, null, 0, 0.11, -2.03);
+  add(new T.TorusGeometry(0.58, 0.036, 6, 24), glowMat, null, 0, 0.28, -5.68);
+  add(new T.RingGeometry(0.32, 0.62, 24), nozzleMat, null, 0, 0.28, -5.80);
+  add(new T.CircleGeometry(0.62, 22), nozzleMat, null, 0, 0.28, -5.84);
   const cm = new T.SpriteMaterial({ map: ctx.glowTex, color: glowCol, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
   const cg = new T.Sprite(cm);
-  cg.position.set(0, 0.11, -2.14);
-  cg.scale.setScalar(1.45);
+  cg.position.set(0, 0.28, -6.10);
+  cg.scale.setScalar(4.0);
   cg.userData.k = 0.9;
   grp.add(cg);
   glows.push(cg);
+
+  // ---- canopy elevado de vidro (comprimento exato 2.80 m: z = +0.55 .. +3.35, largura interna 1.05 m: x = ±0.525)
+  const C = [
+    [3.35, 0.26, 0.08],
+    [2.65, 0.50, 0.44],
+    [1.95, 0.54, 0.64],
+    [1.25, 0.54, 0.60],
+    [0.55, 0.46, 0.34],
+  ];
+  glassMat.opacity = 0.42; // translúcido para o piloto sentado ficar visível por fora (prancha ortográfica)
+  const canopy = add(shipLoftGeo(C.map(([z, w, h]) => {
+    const b = 0.84; // alinhado aos trilhos laterais do canopy acima da banheira do cockpit
+    return { z, ring: [[0, b + h], [w * 0.68, b + h * 0.80], [w, b - 0.04], [0, b - 0.06]] };
+  })), glassMat);
+  edges(canopy, frameMat);
+
+  // ---- piloto externo sentado (visível através do canopy em 3ª pessoa; oculto dentro da cabine em 1ª pessoa)
+  const suitMat = new T.MeshStandardMaterial({
+    color: pal.suit,
+    metalness: 0.24,
+    roughness: 0.62,
+    envMapIntensity: 0.9,
+    flatShading: true,
+    side: T.DoubleSide,
+  });
+  const gloveGlowMat = new T.MeshBasicMaterial({ color: pal.gloveGlow, side: T.DoubleSide });
+  const visorMat = new T.MeshStandardMaterial({
+    color: 0x05090f,
+    metalness: 0.95,
+    roughness: 0.08,
+    envMapIntensity: 1.8,
+  });
+
+  const pilotExternalGroup = new T.Group();
+  pilotExternalGroup.name = 'pilotExternalGroup';
+  // Assento em y = 0.42 m, piloto sentado em z = 1.50 m (olhos em y = 1.20 m = seatY + 0.78 m)
+  pilotExternalGroup.position.set(0, 0.42, 1.50);
+  // Encosto elevado, torso, ombros e capacete com visor e filete neon
+  box(0.42, 0.72, 0.14, darkMat, pilotExternalGroup, 0, 0.38, -0.22).rotation.x = 0.12;
+  box(0.38, 0.48, 0.24, suitMat, pilotExternalGroup, 0, 0.30, -0.02);
+  box(0.48, 0.14, 0.22, suitMat, pilotExternalGroup, 0, 0.48, -0.02);
+  box(0.40, 0.035, 0.24, gloveGlowMat, pilotExternalGroup, 0, 0.50, -0.02);
+  const helm = add(new T.SphereGeometry(0.145, 12, 10), suitMat, pilotExternalGroup, 0, 0.76, 0.0);
+  helm.scale.set(0.92, 1.05, 1.04);
+  const visor = add(new T.SphereGeometry(0.125, 10, 8), visorMat, pilotExternalGroup, 0, 0.76, 0.06);
+  visor.scale.set(0.88, 0.72, 0.85);
+  box(0.024, 0.04, 0.24, gloveGlowMat, pilotExternalGroup, 0, 0.89, 0.0);
+  grp.add(pilotExternalGroup);
+
+  // ---- cockpit interno 1ª pessoa (Raised Seat, v27) — criado apenas para a própria nave do jogador (zero duplicação)
+  const pilotAnchor = new T.Group();
+  pilotAnchor.name = 'pilotAnchor';
+  pilotAnchor.position.set(0, 1.20, 1.50); // 0.78 m acima do assento (0.42) e 0.15 m acima do topo do painel (1.05)
+  grp.add(pilotAnchor);
+
+  let cockpitGroup = null;
+  let cockpitRig = null;
+  if (withCockpitDetail) {
+    cockpitGroup = new T.Group();
+    cockpitGroup.name = 'cockpitGroup';
+    cockpitGroup.visible = false; // exibido apenas em 1ª pessoa (modo Cabine)
+    grp.add(cockpitGroup);
+
+    // Atlas de textura único para os 3 mostradores holográficos (384×96, zero alocações por frame)
+    const dashCv = document.createElement('canvas');
+    dashCv.width = 384;
+    dashCv.height = 96;
+    const dashCtx2d = dashCv.getContext('2d');
+    const dashTex = new T.CanvasTexture(dashCv);
+    dashTex.minFilter = T.LinearFilter;
+    dashTex.magFilter = T.LinearFilter;
+    const mkDashGeo = (u0, u1, w, h) => {
+      const geo = new T.PlaneGeometry(w, h);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setX(i, uv.getX(i) > 0.5 ? u1 : u0);
+      }
+      uv.needsUpdate = true;
+      return geo;
+    };
+    const dashScreenMat = new T.MeshBasicMaterial({
+      map: dashTex,
+      transparent: true,
+      opacity: 0.96,
+      side: T.DoubleSide,
+    });
+
+    // Materiais foscos suaves exclusivos do interior do cockpit (sem bumpMap ruidoso de perto)
+    const cockpitDarkMat = new T.MeshStandardMaterial({
+      color: enemy ? 0x1e090c : 0x0f141c,
+      metalness: 0.25,
+      roughness: 0.78,
+      envMapIntensity: 0.75,
+      side: T.DoubleSide,
+    });
+    const cockpitPanelMat = new T.MeshStandardMaterial({
+      color: enemy ? 0x3a1016 : 0x1c2430,
+      metalness: 0.32,
+      roughness: 0.66,
+      envMapIntensity: 0.95,
+      side: T.DoubleSide,
+    });
+
+    // Console central compacto em z = 2.05 (distância olho → painel = 0.55 m exatos)
+    // Glareshield fino e baixo (y = 1.005 m) para a ponta fina do bico aparecer logo acima apontando para o buraco negro!
+    const dashBase = box(0.72, 0.22, 0.20, cockpitDarkMat, cockpitGroup, 0, 0.865, 2.09);
+    edges(dashBase, frameMat);
+    const glareCenter = box(0.46, 0.020, 0.14, cockpitPanelMat, cockpitGroup, 0, 0.992, 2.05);
+    edges(glareCenter, frameMat);
+    box(0.44, 0.006, 0.010, glowMat, cockpitGroup, 0, 1.004, 1.985);
+    // Abas laterais inclinadas acompanhando a curva dos mostradores
+    [-1, 1].forEach((sx) => {
+      const wingDash = box(0.22, 0.022, 0.15, cockpitPanelMat, cockpitGroup, sx * 0.31, 1.008, 2.05);
+      wingDash.rotation.z = sx * 0.16;
+      edges(wingDash, frameMat);
+    });
+
+    // 3 mostradores holográficos voltados para o piloto (esquerdo = Casco, centro = Vel/Nitro, direito = Míssil/EMP)
+    const scrLeft = new T.Mesh(mkDashGeo(0.0, 1 / 3, 0.172, 0.104), dashScreenMat);
+    scrLeft.position.set(0.198, 0.916, 1.976);
+    scrLeft.rotation.set(-0.18, Math.PI + 0.22, 0);
+    cockpitGroup.add(scrLeft);
+
+    const scrMid = new T.Mesh(mkDashGeo(1 / 3, 2 / 3, 0.200, 0.114), dashScreenMat);
+    scrMid.position.set(0, 0.920, 1.964);
+    scrMid.rotation.set(-0.16, Math.PI, 0);
+    cockpitGroup.add(scrMid);
+
+    const scrRight = new T.Mesh(mkDashGeo(2 / 3, 1.0, 0.172, 0.104), dashScreenMat);
+    scrRight.position.set(-0.198, 0.916, 1.976);
+    scrRight.rotation.set(-0.18, Math.PI - 0.22, 0);
+    cockpitGroup.add(scrRight);
+
+    // Painel central de botões táticos luminosos abaixo dos mostradores (entre as mãos)
+    box(0.24, 0.11, 0.04, cockpitDarkMat, cockpitGroup, 0, 0.805, 1.98).rotation.x = -0.35;
+    for (let row = 0; row < 2; row++) {
+      for (let col = -2; col <= 2; col++) {
+        const bMat = (row === 0 && (col === -1 || col === 1)) ? dashAmberMat : ((col === 0 && row === 1) ? dashGreenMat : glowMat);
+        box(0.026, 0.017, 0.012, bMat, cockpitGroup, col * 0.040, 0.830 - row * 0.032, 1.958 - row * 0.012).rotation.x = -0.35;
+      }
+    }
+
+    // Bancadas laterais internas (largura interna exata 1.05 m: bordas em x = ±0.525 m) e hastes bem finas do canopy
+    [-1, 1].forEach((sx) => {
+      box(0.16, 0.14, 0.88, cockpitDarkMat, cockpitGroup, sx * 0.445, 0.72, 1.88);
+      box(0.010, 0.008, 0.74, glowMat, cockpitGroup, sx * 0.372, 0.794, 1.86);
+      // botões laterais discretos
+      for (let k = 0; k < 3; k++) {
+        box(0.024, 0.012, 0.024, k === 1 ? dashAmberMat : glowMat, cockpitGroup, sx * 0.422, 0.796, 1.72 + k * 0.09);
+      }
+      // haste frontal bem fina do canopy (sobe inclinada das laterais sem obstruir a visão frontal nem deixar barra solta)
+      const strutF = box(0.022, 0.92, 0.026, cockpitPanelMat, cockpitGroup, sx * 0.515, 1.38, 1.90);
+      strutF.rotation.set(-0.56, 0, sx * 0.22);
+    });
+
+    // ---- Mão ESQUERDA (+X = +0.35 m): Manche principal (Joystick)
+    const stickBase = new T.Group();
+    stickBase.position.set(0.35, 0.80, 1.96);
+    cockpitGroup.add(stickBase);
+    add(new T.CylinderGeometry(0.048, 0.068, 0.05, 12), cockpitDarkMat, stickBase, 0, 0.01, 0);
+    add(new T.TorusGeometry(0.052, 0.006, 6, 16), glowMat, stickBase, 0, 0.035, 0).rotation.x = Math.PI / 2;
+
+    const stickPivot = new T.Group();
+    stickPivot.position.set(0, 0.03, 0);
+    stickBase.add(stickPivot);
+    add(new T.CylinderGeometry(0.018, 0.022, 0.145, 10), cockpitPanelMat, stickPivot, 0, 0.075, -0.01).rotation.x = -0.14;
+    box(0.048, 0.055, 0.052, cockpitDarkMat, stickPivot, 0, 0.148, -0.018);
+    box(0.018, 0.018, 0.014, dashAmberMat, stickPivot, -0.012, 0.172, -0.036); // botão tático no topo
+    box(0.016, 0.014, 0.010, glowMat, stickPivot, 0.014, 0.168, -0.038);
+
+    // Antebraço + luva esquerda segurando o manche (preto fosco + filete neon da equipe)
+    const leftArmGroup = new T.Group();
+    leftArmGroup.position.set(0.01, 0.115, -0.02);
+    stickPivot.add(leftArmGroup);
+    const lForearm = add(new T.CylinderGeometry(0.036, 0.050, 0.36, 10), suitMat, leftArmGroup, 0.085, -0.055, -0.18);
+    lForearm.rotation.set(1.20, 0.0, 0.38);
+    const lCuff = add(new T.TorusGeometry(0.040, 0.006, 6, 14), gloveGlowMat, leftArmGroup, 0.035, -0.012, -0.068);
+    lCuff.rotation.set(0.35, -0.35, 0);
+    // Palma e dorso da luva abraçando o cabo + filete neon
+    box(0.066, 0.086, 0.066, suitMat, leftArmGroup, -0.006, 0.006, -0.005);
+    box(0.014, 0.066, 0.046, gloveGlowMat, leftArmGroup, 0.026, 0.010, -0.010);
+    for (let f = 0; f < 3; f++) {
+      box(0.026, 0.016, 0.038, suitMat, leftArmGroup, -0.034, 0.030 - f * 0.022, 0.018);
+    }
+
+    // ---- Mão DIREITA (-X = -0.35 m): Alavanca de aceleração (Throttle) — distância manche ↔ acelerador = 0.70 m exatos
+    const thrBase = new T.Group();
+    thrBase.position.set(-0.35, 0.80, 1.96);
+    cockpitGroup.add(thrBase);
+    box(0.11, 0.045, 0.22, cockpitDarkMat, thrBase, 0, 0.01, 0);
+    box(0.014, 0.008, 0.17, glowMat, thrBase, 0.038, 0.034, 0);
+
+    const throttlePivot = new T.Group();
+    throttlePivot.position.set(0, 0.03, 0);
+    thrBase.add(throttlePivot);
+    box(0.024, 0.11, 0.032, cockpitPanelMat, throttlePivot, 0.02, 0.055, 0);
+    box(0.115, 0.044, 0.062, cockpitDarkMat, throttlePivot, -0.008, 0.115, 0);
+    box(0.095, 0.010, 0.014, glowMat, throttlePivot, -0.008, 0.138, 0.016);
+
+    // Antebraço + luva direita segurando o throttle (preto fosco + filete neon da equipe)
+    const rightArmGroup = new T.Group();
+    rightArmGroup.position.set(-0.01, 0.125, -0.01);
+    throttlePivot.add(rightArmGroup);
+    const rForearm = add(new T.CylinderGeometry(0.036, 0.050, 0.36, 10), suitMat, rightArmGroup, -0.085, -0.055, -0.18);
+    rForearm.rotation.set(1.20, 0.0, -0.38);
+    const rCuff = add(new T.TorusGeometry(0.040, 0.006, 6, 14), gloveGlowMat, rightArmGroup, -0.035, -0.012, -0.068);
+    rCuff.rotation.set(0.35, 0.35, 0);
+    box(0.098, 0.056, 0.072, suitMat, rightArmGroup, 0.0, 0.014, -0.005);
+    box(0.076, 0.014, 0.048, gloveGlowMat, rightArmGroup, 0.0, 0.042, -0.010);
+    for (let f = 0; f < 3; f++) {
+      box(0.020, 0.020, 0.034, suitMat, rightArmGroup, -0.028 + f * 0.028, 0.0, 0.032);
+    }
+
+    cockpitRig = {
+      stickPivot,
+      throttlePivot,
+      leftArmGroup,
+      rightArmGroup,
+      gloveGlowMat,
+      suitMat,
+      cockpitDarkMat,
+      cockpitPanelMat,
+      pilotExternalGroup,
+      dashCv,
+      dashCtx2d,
+      dashTex,
+      lastDashMs: -1,
+      lastDashKey: '',
+      dims: SHIP_REF_DIMS,
+    };
+  }
+
+  grp.userData.cockpitGroup = cockpitGroup;
+  grp.userData.pilotAnchor = pilotAnchor;
+  grp.userData.pilotExternalGroup = pilotExternalGroup;
+  grp.userData.cockpitRig = cockpitRig;
+  grp.userData.canopyMesh = canopy;
+  grp.userData.canopyMat = glassMat;
 
   // Jato de plasma animado reagindo à aceleração e nitro (cor inimiga para chefe/adversário PvP)
   const exhaust = makePlasmaExhaust(enemy);
@@ -835,11 +1028,132 @@ function buildShip(grp, glows, isBoss, isEnemy) {
   grp.userData.teamMaterials = {
     hullMat, wingMat, plateMat, accentMat, darkMat, glowMat, nozzleMat,
     glassMat, lineMat, frameMat, dashGreenMat, dashAmberMat,
+    suitMat, gloveGlowMat,
+    cockpitDarkMat: cockpitRig ? cockpitRig.cockpitDarkMat : null,
+    cockpitPanelMat: cockpitRig ? cockpitRig.cockpitPanelMat : null,
     glowSprites: glows, exhaust,
   };
 
   grp.scale.setScalar(SHIP_SCALE);
   return hullMat;
+}
+
+// Redesenha o atlas único 384×96 dos 3 mostradores holográficos do cockpit (throttled ~10 Hz)
+function updateCockpitDisplays(rig, hull, speedFrac, nitroFrac, nitroOn, missileReady, bombReady, heatFrac, team, force) {
+  if (!rig || !rig.dashCtx2d || !rig.dashTex) return;
+  const now = performance.now();
+  const hPct = Math.max(0, Math.min(100, Math.round(hull)));
+  const sPct = Math.max(0, Math.min(100, Math.round(speedFrac * 100)));
+  const nPct = Math.max(0, Math.min(100, Math.round(nitroFrac * 100)));
+  const htPct = Math.max(0, Math.min(100, Math.round(heatFrac * 100)));
+  const key = `${team}|${hPct}|${sPct}|${nPct}|${nitroOn ? 1 : 0}|${missileReady ? 1 : 0}|${bombReady ? 1 : 0}|${htPct}`;
+  if (!force && (key === rig.lastDashKey || now - rig.lastDashMs < 95)) return;
+  rig.lastDashKey = key;
+  rig.lastDashMs = now;
+
+  const g = rig.dashCtx2d;
+  const isRed = team === 'red';
+  const main = isRed ? '#ff4a38' : '#00f0ff';
+  const soft = isRed ? 'rgba(255,74,56,0.22)' : 'rgba(0,240,255,0.22)';
+  const warn = '#ffae42';
+  const bg = isRed ? '#140608' : '#04121d';
+
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 384, 96);
+
+  // Moldura e divisórias dos 3 mostradores
+  g.strokeStyle = main;
+  g.lineWidth = 2;
+  for (let i = 0; i < 3; i++) {
+    g.strokeRect(i * 128 + 4, 4, 120, 88);
+  }
+
+  g.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+
+  // Painel 1 (Esquerda no mundo): CASCO / ESCUDO
+  g.fillStyle = soft;
+  g.beginPath();
+  g.arc(64, 44, 24, 0, TAU);
+  g.fill();
+  g.strokeStyle = hPct <= 34 ? '#ff3b5c' : main;
+  g.lineWidth = 4;
+  g.beginPath();
+  g.arc(64, 44, 24, -Math.PI * 0.5, -Math.PI * 0.5 + TAU * (hPct / 100));
+  g.stroke();
+  g.fillStyle = '#e8fbff';
+  g.font = '800 16px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.fillText(`${hPct}%`, 64, 45);
+  g.font = '700 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.fillStyle = main;
+  g.fillText('CASCO', 64, 80);
+
+  // Painel 2 (Centro): VELOCIDADE / NITRO
+  g.strokeStyle = soft;
+  g.lineWidth = 6;
+  g.beginPath();
+  g.arc(192, 50, 29, Math.PI * 0.85, Math.PI * 2.15);
+  g.stroke();
+  g.strokeStyle = nitroOn ? warn : main;
+  g.lineWidth = 5;
+  g.beginPath();
+  g.arc(192, 50, 29, Math.PI * 0.85, Math.PI * 0.85 + Math.PI * 1.3 * (sPct / 100));
+  g.stroke();
+  g.fillStyle = nitroOn ? warn : '#e8fbff';
+  g.font = '800 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.fillText(`${sPct}`, 192, 46);
+  g.fillStyle = main;
+  g.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.fillText(nitroOn ? 'NITRO ON' : `NITRO ${nPct}%`, 192, 81);
+
+  // Painel 3 (Direita no mundo): MÍSSIL / EMP / CALOR
+  g.textAlign = 'left';
+  g.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  g.fillStyle = missileReady ? '#5dffb2' : warn;
+  g.fillText(missileReady ? '● MÍSSIL OK' : '○ MÍSSIL CD', 268, 25);
+  g.fillStyle = bombReady ? '#5dffb2' : warn;
+  g.fillText(bombReady ? '● EMP OK' : '○ EMP CD', 268, 46);
+  g.fillStyle = main;
+  g.fillText(`CALOR ${htPct}%`, 268, 66);
+  g.fillStyle = soft;
+  g.fillRect(268, 74, 100, 9);
+  g.fillStyle = htPct >= 80 ? '#ff3b5c' : main;
+  g.fillRect(268, 74, htPct, 9);
+
+  rig.dashTex.needsUpdate = true;
+}
+
+function setPilotGender(gender) {
+  const isF = gender === 'F';
+  const rig = ship.userData.cockpitRig;
+  if (rig) {
+    // Proporção levemente mais fina nos antebraços/luvas para piloto feminino
+    const sx = isF ? 0.86 : 1.0;
+    const sy = isF ? 0.88 : 1.0;
+    const sz = isF ? 0.96 : 1.0;
+    rig.leftArmGroup.scale.set(sx, sy, sz);
+    rig.rightArmGroup.scale.set(sx, sy, sz);
+  }
+  const pExt = ship.userData.pilotExternalGroup;
+  if (pExt) {
+    pExt.scale.setScalar(isF ? (1.65 / 1.75) : 1.0);
+  }
+  ship.userData.pilotGender = isF ? 'F' : 'M';
+}
+
+function updateCockpitRig(dt, yaw, pitch, roll, speedFrac, nitroOn, recoil, hull, nitroFrac, missileReady, bombReady, heatFrac) {
+  const rig = ship.userData.cockpitRig;
+  if (!rig) return;
+  const k = 1 - Math.exp(-12 * Math.max(0.001, dt || 0.016));
+  const tgtStickX = ctx.clamp(pitch * 0.24 + recoil * 0.06, -0.26, 0.26);
+  const tgtStickZ = ctx.clamp(yaw * 0.22 + roll * 0.14, -0.26, 0.26);
+  rig.stickPivot.rotation.x += (tgtStickX - rig.stickPivot.rotation.x) * k;
+  rig.stickPivot.rotation.z += (tgtStickZ - rig.stickPivot.rotation.z) * k;
+  // Acelerador avança conforme velocidade e nitro
+  const tgtThrX = ctx.clamp(0.18 - speedFrac * 0.42 - (nitroOn ? 0.18 : 0) + recoil * 0.04, -0.45, 0.25);
+  rig.throttlePivot.rotation.x += (tgtThrX - rig.throttlePivot.rotation.x) * k;
+  updateCockpitDisplays(rig, hull, speedFrac, nitroFrac, nitroOn, missileReady, bombReady, heatFrac, ship.userData.team || 'blue', false);
 }
 
 function applyShipTeamPalette(shipObj, team) {
@@ -863,6 +1177,10 @@ function applyShipTeamPalette(shipObj, team) {
     tm.frameMat.color.setHex(pal.frame);
     tm.dashGreenMat.color.setHex(pal.dashGreen);
     tm.dashAmberMat.color.setHex(pal.dashAmber);
+    if (tm.suitMat) tm.suitMat.color.setHex(pal.suit);
+    if (tm.gloveGlowMat) tm.gloveGlowMat.color.setHex(pal.gloveGlow);
+    if (tm.cockpitDarkMat) tm.cockpitDarkMat.color.setHex(key === 'red' ? 0x1e090c : 0x0f141c);
+    if (tm.cockpitPanelMat) tm.cockpitPanelMat.color.setHex(key === 'red' ? 0x3a1016 : 0x1c2430);
     if (Array.isArray(tm.glowSprites)) {
       for (let i = 0; i < tm.glowSprites.length; i++) {
         const sp = tm.glowSprites[i];
@@ -884,7 +1202,7 @@ function applyShipTeamPalette(shipObj, team) {
   shipObj.userData.hullColorHex = pal.hull;
   shipObj.userData.glowColorHex = pal.glow;
 
-  // Nave local também sincroniza cor dos lasers e mísseis locais
+  // Nave local também sincroniza cor dos lasers, mísseis e mostradores do cockpit
   if (shipObj === ship) {
     if (typeof bulletMat !== 'undefined' && bulletMat) {
       bulletMat.color.setHex(pal.laser);
@@ -902,17 +1220,31 @@ function applyShipTeamPalette(shipObj, team) {
       localMissileMats.mFace.color.setHex(key === 'red' ? 0xffb090 : 0xb6f8ff);
       if (localMissileMats.mGlow.color) localMissileMats.mGlow.color.setHex(key === 'red' ? 0x3e0a0e : 0x0a343e);
     }
+    if (shipObj.userData.cockpitRig) {
+      updateCockpitDisplays(
+        shipObj.userData.cockpitRig,
+        ctx.state ? ctx.state.hull : 100,
+        0,
+        ctx.state ? ctx.state.nitro : 1,
+        !!(ctx.state && ctx.state.nitroOn),
+        !(ctx.state && ctx.state.missileCD > 0),
+        !(ctx.state && ctx.state.bombCD > 0),
+        ctx.state ? ctx.state.heat : 0,
+        key,
+        true
+      );
+    }
   }
 }
-buildShip(ship, engineGlows, false);
+buildShip(ship, engineGlows, false, false, true);
 ctx.scene.add(ship);
 
 /* ---------- escudo: bolha de energia hexagonal ao redor da nave ---------- */
 const shieldGeo = new T.SphereGeometry(1, 44, 28);
-shieldGeo.scale(2.30, 1.45, 2.62);                 // elipsoide que abraça o casco (modelo: ±2,05 nariz/cauda)
+shieldGeo.scale(4.9, 2.4, 6.8);                 // elipsoide que abraça o casco unificado v27 (12.0 × 8.4 × 3.2 m)
 const shieldMat = new T.ShaderMaterial({
   uniforms: {
-    uTime: { value: 0 }, uAlpha: { value: 0 }, uPulse: { value: 0 }, uHexK: { value: 1.75 },
+    uTime: { value: 0 }, uAlpha: { value: 0 }, uPulse: { value: 0 }, uHexK: { value: 0.68 },
     uCenter: { value: new T.Vector3() }, uImpact: { value: new T.Vector3(0, 1, 0) }
   },
   transparent: true, depthWrite: false, blending: T.AdditiveBlending,
@@ -976,19 +1308,19 @@ shield.visible = false;
 ship.add(shield);
 const shieldGlowMat = new T.SpriteMaterial({ map: ctx.glowTex, color: 0x5fd8ff, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false });
 const shieldGlow = new T.Sprite(shieldGlowMat);
-shieldGlow.scale.setScalar(6.6);
+shieldGlow.scale.setScalar(18.5);
 shieldGlow.visible = false;
 ship.add(shieldGlow);
 const shieldImpactDir = new T.Vector3(0, 1, 0);
 // o "pixel" da nave: ao cruzar o horizonte a nave vira um único pixel, que continua caindo até o centro
 const shipPxEl = document.getElementById('shipPx');
-bossHullMat = buildShip(bossShip, bossEngineGlows, true);
+bossHullMat = buildShip(bossShip, bossEngineGlows, true, false, false);
 bossShip.visible = false;
 ctx.scene.add(bossShip);
 // Nave remota pré-alocada para o modo Multiplayer 2P (v24)
 const remoteShip = new T.Group();
 const remoteEngineGlows = [];
-buildShip(remoteShip, remoteEngineGlows, false, true);
+buildShip(remoteShip, remoteEngineGlows, false, true, false);
 remoteShip.visible = false;
 ctx.scene.add(remoteShip);
 
@@ -3500,7 +3832,7 @@ function fireBullet() {
   for (const side of [-1, 1]) {                                                // um tiro de cada asa
     const b = bullets[bulletCursor];
     bulletCursor = (bulletCursor + 1) % BULLET_MAX;
-    b.pos.set(1.45 * side, -0.16, 0.41).multiplyScalar(k).applyQuaternion(ship.quaternion).add(ship.position);   // boca do canhão
+    b.pos.set(2.85 * side, -0.28, 0.85).multiplyScalar(k).applyQuaternion(ship.quaternion).add(ship.position);   // boca do canhão (v27)
     _aimD.copy(_aimP).sub(b.pos);
     const reach = _aimD.length();                                              // somem exatamente no ponto de encontro
     _aimD.divideScalar(reach);
@@ -4309,6 +4641,10 @@ function updateRipples() {
     clearParticles,
     clearPuffs,
     cockpitGroup: ship.userData.cockpitGroup,
+    cockpitRig: ship.userData.cockpitRig,
+    pilotExternalGroup: ship.userData.pilotExternalGroup,
+    setPilotGender,
+    updateCockpitRig,
     collideAsteroids,
     collideDust,
     consumeAsteroid,

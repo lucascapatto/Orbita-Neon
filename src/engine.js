@@ -12,6 +12,7 @@ import {
   LIM_COOL_T,
   AST_TIERS,
   AUTO_RAMP,
+  BH_ZONE_CFG,
   BOMB_CD,
   BOSS_HP_MAX,
   BOSS_MODE_LABEL,
@@ -310,10 +311,24 @@ function syncFree() {                       // parte da posição/rumo atuais da
   s.diffSide = 0; s.diffCrossed = false; s.diffFx = 0;
   s.velocity.copy(s.head).multiplyScalar(s.vel * shellR());
 }
+// v18: zonas críticas do buraco negro (corte automático do piloto e contato fatal com o horizonte)
+const bhFatalR = () => state.R * view.ns * BH_ZONE_CFG.fatalMul;
+const bhCritR = () => state.R * view.ns * BH_ZONE_CFG.critMul;
+function disengageAutopilotNearBh() {
+  const s = shipState;
+  const had = !!(s.auto || s.orbit || s.attackOn || s.chase || s.lockT);
+  s.auto = 0; s.orbit = 0; s.attackOn = false; s.chase = false; s.lockT = null; s.lockFiring = false; s.lim = 0;
+  if (s.apNitro) { state.nitroArmed = false; s.apNitro = false; }
+  if (had) {
+    Sound.overheat();
+    toast('ZONA CRÍTICA', 'PILOTO AUTOMÁTICO DESLIGADO');
+  }
+}
 /* ---------- limite de nível: forçar abaixo do nível 5 ou acima do 30 esquenta; em 100% o piloto automático traz de volta ---------- */
 const _am = new T.Matrix4(), _aq = new T.Quaternion(), _af = new T.Vector3(), _au = new T.Vector3();
 function limitHeat(dt, r, vr, Rs) {
   const s = shipState, a = r / Rs;
+  if (!state.tutorial && r <= bhCritR()) { s.lim = 0; return; }
   if (s.auto) return;
   const below = a < LOW_LIMIT - 0.005, above = a > START_SHELL + 0.005;
   // esquenta enquanto fica além do limite e não está voltando
@@ -371,6 +386,7 @@ function toggleOrbit() {
   const s = shipState;
   if (state.mode !== 'playing' || s.auto) return;
   if (s.orbit) { s.orbit = 0; toast('PILOTO AUTOMÁTICO', 'DESLIGADO'); return; }
+  if (!state.tutorial && s.pos.length() <= bhCritR()) { toast('ZONA CRÍTICA', 'PILOTO AUTOMÁTICO INDISPONÍVEL'); return; }
   let n = 0;
   const shells = [1, ...LEVEL_SHELLS];
   shells.forEach((k, i) => { if (Math.abs(k - s.alt) < Math.abs(shells[n] - s.alt)) n = i; });
@@ -465,6 +481,7 @@ function toggleLock() {
   const s = shipState;
   if (state.mode !== 'playing' || s.auto) return;
   if (s.attackOn) { s.attackOn = false; s.lockT = null; toast('ATAQUE AUTOMÁTICO', 'DESLIGADO'); return; }
+  if (!state.tutorial && s.pos.length() <= bhCritR()) { toast('ZONA CRÍTICA', 'PILOTO AUTOMÁTICO INDISPONÍVEL'); return; }
   const t = nearestTarget();
   if (!t) { toast('ATAQUE', 'NENHUM ALVO'); return; }
   s.attackOn = true; s.chase = false; s.orbit = 0; engage(t);
@@ -500,6 +517,7 @@ function toggleChase(preferOffscreenV) {
   const s = shipState;
   if (state.mode !== 'playing' || s.auto) return;
   if (s.chase) { s.chase = false; s.lockT = null; toast('PERSEGUIÇÃO', 'DESLIGADA'); return; }
+  if (!state.tutorial && s.pos.length() <= bhCritR()) { toast('ZONA CRÍTICA', 'PILOTO AUTOMÁTICO INDISPONÍVEL'); return; }
   let t = null;
   if (preferOffscreenV) {
     const W = window.innerWidth || ctx.FRAME_W || 414;
@@ -582,19 +600,36 @@ function freeFlight(dt, rate) {
   s.velocity.lerp(_fv.copy(s.fwd).multiplyScalar(s.vel * Rs), 1 - Math.exp(-6 * dt));
   // SEM piloto automático: nada puxa a nave de volta a camada nenhuma. O voo é medido em relação ao buraco negro:
   // nivelada, fica na altura em que está; com o bico inclinado, sobe ou desce até o piloto mudar.
-  const lo = Math.min(Rs, state.R * view.ns * 1.12), hi = Rs * LIMIT_OUT, m = Rs * 0.08;   // só o horizonte e a borda externa limitam
+  const fatalR = bhFatalR(), critR = bhCritR();
+  const tutSafeR = Math.min(Rs, state.R * view.ns * BH_ZONE_CFG.tutorialSafeMul);
+  const hi = Rs * LIMIT_OUT, m = Rs * 0.08;
   let r = s.pos.length();
-  _fn.copy(s.pos).divideScalar(r);
+  if (!state.tutorial && r <= critR) disengageAutopilotNearBh();
+  _fn.copy(s.pos).divideScalar(Math.max(1e-5, r));
   let vr = s.velocity.dot(_fn);
   _vt.copy(s.velocity).addScaledVector(_fn, -vr);
-  if (vr < 0) vr *= 1 - clamp((lo + m - r) / m, 0, 1);      // perto de um limite a descida/subida só amortece (sem empurrar de volta)
+  // Amortecimento inferior apenas no modo Tutorial; fora dele, encostar no horizonte é fatal
+  if (state.tutorial && vr < 0) vr *= 1 - clamp((tutSafeR + m - r) / m, 0, 1);
   if (vr > 0) vr *= 1 - clamp((r - (hi - m)) / m, 0, 1);
   limitHeat(dt, r, vr, Rs);
   if (s.orbit) vr = clamp((s.orbit * Rs - r) * 1.1, -2.2, 2.2);
   if (s.auto) { s.lim = Math.max(0, s.lim - dt / LIM_COOL_T); vr = autoReturn(dt, r, Rs); }   // (os comandos zeram suavemente: man = 0)
   s.velocity.copy(_vt).addScaledVector(_fn, vr);
   r = Math.min(hi, r + vr * slowF(s.pos) * dt);
-  if (r < lo) r = Math.min(lo, r + Rs * 0.35 * dt);          // o horizonte cresceu por cima da nave
+  if (state.tutorial) {
+    if (r < tutSafeR) r = Math.min(tutSafeR, r + Rs * 0.35 * dt);
+  } else if (r <= fatalR) {
+    // Contato fatal com o horizonte/corpo do buraco negro
+    s.pos.copy(_fn).multiplyScalar(fatalR);
+    s.dir.copy(_fn);
+    s.alt = fatalR / Rs;
+    ctx.ship.position.copy(s.pos);
+    state.hull = 0;
+    ctx.ripple(s.pos, 1.0);
+    Sound.boom(true);
+    gameOver('dead');
+    return true;
+  }
   // parte horizontal: gira posição, nave, velocidade e câmera juntas em volta do buraco negro
   _orb.identity();
   const vt = _vt.length(), sl = slowF(s.pos);
@@ -610,6 +645,7 @@ function freeFlight(dt, rate) {
   _fv.copy(s.fwd).addScaledVector(s.dir, -s.fwd.dot(s.dir));
   if (_fv.lengthSq() < 0.01) _fv.copy(s.head).addScaledVector(s.dir, -s.head.dot(s.dir));
   s.head.copy(_fv).normalize();
+  return false;
 }
 
 /* ---------- cenas: chegada, derrota, tempo esgotado e vitória ---------- */
@@ -622,7 +658,7 @@ function introPath(p, out) {               // vem de trás e de fora e termina m
 }
 const _dn = new T.Vector3(), _dt = new T.Vector3(), _ds = new T.Vector3();
 function deathFrame(t) {                   // espiral: começa na velocidade da nave e acelera até o horizonte
-  const p = clamp(t / DEATH_T, 0, 1), r0 = scene3.p0.length(), hole = state.R * view.ns * 1.06;
+  const p = clamp(t / DEATH_T, 0, 1), r0 = Math.max(1e-3, scene3.p0.length()), hole = state.R * view.ns * 1.06;
   _dn.copy(scene3.p0).normalize();
   _dt.copy(scene3.v0).addScaledVector(_dn, -scene3.v0.dot(_dn));
   const w0 = Math.min(0.5, _dt.length() / r0);
@@ -630,7 +666,7 @@ function deathFrame(t) {                   // espiral: começa na velocidade da 
   _dt.normalize(); _ds.crossVectors(_dn, _dt).normalize();
   const th = w0 * DEATH_T * p * (1 - 0.5 * p) + 3.6 * p * p * p;
   _dn.applyAxisAngle(_ds, th); _dt.applyAxisAngle(_ds, th);
-  return { p, r: r0 + (hole - r0) * Math.pow(p, 2.4) };
+  return { p, r: r0 <= hole ? r0 * (1 - 0.12 * Math.pow(p, 1.6)) : r0 + (hole - r0) * Math.pow(p, 2.4) };
 }
 // quanto a nave já encolheu na queda (1 = normal; 0,1 = quase um ponto, junto ao horizonte)
 const deathShrink = (p) => 1 - 0.9 * smooth(0.5, 0.97, p);
@@ -1049,7 +1085,8 @@ function resetGame() {
   state.nitroHeat = 0; state.nitroHeatHold = 0;
   state.heat = 0; state.heatHold = 0; state.overheat = false; ctx.input.burst = false; ctx.input.lever = 0; { const kn = document.getElementById('leverKnob'); if (kn) kn.style.top = '90%'; }
   ctx.missiles.forEach((m) => { m.alive = false; m.target = null; m.obj.visible = false; });
-  shipState.dir.copy(_d0); shipState.head.copy(_h0); shipState.face.copy(_h0); shipState.vel = SPD_CRUISE * speedF(state.R); shipState.alt = 1; shipState.pitch = 0; bossState.alt = 1;
+  shipState.dir.copy(_d0); shipState.head.copy(_h0); shipState.face.copy(_h0); shipState.vel = SPD_CRUISE * speedF(state.R); shipState.alt = START_SHELL; shipState.pitch = 0; bossState.alt = 1;
+  syncFree();
   shipState.diffSide = 0; shipState.diffCrossed = false; shipState.diffFx = 0;
   bossState.diffSide = 0; bossState.diffCrossed = false; bossState.diffFx = 0;
   shipState.aimT = 0; shipState.bank = 0; shipState.fall = 0; shipState.alive = true;
@@ -1069,6 +1106,7 @@ function resetGame() {
 }
 
 function startGame() {
+  state.tutorial = false;
   Sound.init();
   Sound.setDrone(1);
   resetGame();                       // os asteroides já nascem aqui, antes da partida começar
@@ -1885,10 +1923,18 @@ function drawAim(dt, playing) {
   }
   g.restore();
 
-  // ---------- 5) Indicadores de borda em "V" (chevron aberto, sem base) — v17 ----------
-  const cxEdge = W * 0.5, cyEdge = H * 0.5;
-  const rxEdge = Math.max(48, W * 0.5 - Math.max(padL, padR) - 10 * u);
-  const ryEdge = Math.max(48, H * 0.5 - Math.max(padTop, padBot) * 0.65 - 12 * u);
+  // ---------- 5) Indicadores de borda em "V" (chevron aberto, sem base) — v18 ----------
+  const lowTouchLand = isLow && isTouch && !document.body.classList.contains('padoff') && W > H;
+  const chPadL = lowTouchLand ? (_safe.left + 216) : (padL + 10 * u);
+  const chPadR = lowTouchLand ? (_safe.right + 216) : (padR + 10 * u);
+  const chPadTop = padTop + (lowTouchLand ? 12 : 14) * u;
+  const chPadBot = lowTouchLand ? (_safe.bottom + (state.camView === 1 ? 68 : 28) * u) : (padBot + 14 * u);
+  const cxEdge = (chPadL + (W - chPadR)) * 0.5;
+  const cyEdge = lowTouchLand ? ((chPadTop + (H - chPadBot)) * 0.5) : (H * 0.5);
+  const rxEdge = Math.max(48, (W - chPadL - chPadR) * 0.5);
+  const ryEdge = lowTouchLand
+    ? Math.max(48, (H - chPadTop - chPadBot) * 0.5)
+    : Math.max(48, H * 0.5 - Math.max(padTop, padBot) * 0.65 - 12 * u);
 
   // 5a) Buraco negro: "V" ciano quando fora da tela, espessura dinâmica pela distância até o horizonte
   const chBh = _hudSymState.chevrons.blackHole;
@@ -1903,8 +1949,8 @@ function drawAim(dt, playing) {
       if (Math.hypot(sx, sy) < 1e-4) { sx = 0; sy = 1; }
       const ang = Math.atan2(sy, sx);
       const ca = Math.cos(ang), sa = Math.sin(ang);
-      const ex = cxEdge + ca * rxEdge * 0.96;
-      const ey = clamp(cyEdge + sa * ryEdge * 0.92, padTop + 14 * u, H - padBot - 14 * u);
+      const ex = clamp(cxEdge + ca * rxEdge * 0.96, chPadL, W - chPadR);
+      const ey = clamp(cyEdge + sa * ryEdge * 0.92, chPadTop, H - chPadBot);
       const distBh = Math.max(0.1, ctx.ship.position.length() - state.R * view.ns);
       const closeBh = clamp(1 - (distBh - 2.0) / 48.0, 0, 1);
       const lwBh = lerp(1.4, 4.8, closeBh * closeBh) * u;
@@ -1926,8 +1972,8 @@ function drawAim(dt, playing) {
     if (Math.hypot(sx, sy) < 1e-4) { sx = 0; sy = -1; }
     const ang = Math.atan2(sy, sx);
     const ca = Math.cos(ang), sa = Math.sin(ang);
-    const ex = clamp(cxEdge + ca * rxEdge * 0.95, padL + 10 * u, W - padR - 10 * u);
-    const ey = clamp(cyEdge + sa * ryEdge * 0.90, padTop + 14 * u, H - padBot - 14 * u);
+    const ex = clamp(cxEdge + ca * rxEdge * 0.95, chPadL, W - chPadR);
+    const ey = clamp(cyEdge + sa * ryEdge * 0.90, chPadTop, H - chPadBot);
     const distA = Math.sqrt(_offAst3D[i]);
     const closeA = clamp(1 - (distA - 2.5) / 55.0, 0, 1);
     const lwA = lerp(1.3, 4.6, closeA * closeA) * u;
@@ -1983,8 +2029,8 @@ function update(dt) {
   const Rw = R * view.ns;
   const Rs = shellR();
   ctx.bh.scale.setScalar(Rw);
-  ctx.disk.scale.setScalar(3.5); 
-  ctx.halo.scale.setScalar(3.6);
+  ctx.disk.scale.setScalar(5.4); 
+  ctx.halo.scale.setScalar(5.0);
   ctx.photon.scale.setScalar(6.4); ctx.photon.visible = false;   // brilho largo desligado: cobria a tela
   ctx.bh.children.forEach((o) => { if (o.isPoints && o.geometry === ctx.infallGeo) o.visible = false; });
   ctx.haloMat.opacity = 0.14 + Math.sin(state.time * 1.3) * 0.02;
@@ -2104,7 +2150,7 @@ function update(dt) {
 
   // vira o rumo em torno da normal da casca (steer > 0 = direita na tela)
   // o giro depende da velocidade: parada a nave gira sobre ela mesma 2,6× mais rápido; a 100% fica o de sempre
-  if (flying) freeFlight(dt, 1.15 * turnGain(spdFrac) * Math.pow(sizeF / SPD_REF3, 0.5));
+  if (flying && freeFlight(dt, 1.15 * turnGain(spdFrac) * Math.pow(sizeF / SPD_REF3, 0.5))) return;
   if (steer !== 0) {
     const dA = steer * 1.15 * turnGain(spdFrac) * Math.pow(sizeF / SPD_REF3, 0.5) * dt;
     ctx._v1.crossVectors(ss.dir, ss.head);                      // "esquerda" no plano tangente
@@ -2979,8 +3025,9 @@ window.__HORIZONTE__ = {
   get shipPos() { return ctx.ship.position.clone(); },
   get bulletCount() { return ctx.bullets.filter((b) => b.alive).length; },
   findTarget, unbind: ctx.unbind, grains: ctx.grains, toggleOrbit, toggleLock, toggleChase, lockCandidate, cycleTarget, pad: ctx.pad, pollPad: ctx.pollPad,
-  cycleCamView, startTutorialFaded, exitTutorialTakeover, returnToMenu,
+  cycleCamView, startTutorialFaded, exitTutorialTakeover, returnToMenu, endIntro,
   getDiffDustCount: ctx.getDiffDustCount, diffShellMesh: ctx.diffShellMesh, DIFF_SHELL_CFG,
+  BH_ZONE_CFG, disk: ctx.disk, photonRing: ctx.photonRing, bhFatalR, bhCritR,
   getOffscreenNear3: () => _offAst3,
   get particleCount() { return ctx.getParticleCount(); },
   get grainCount() { return ctx.getGrainCount(); },

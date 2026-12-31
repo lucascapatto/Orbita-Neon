@@ -100,7 +100,7 @@ const rimMat = new T.ShaderMaterial({
 const rim = new T.Mesh(new T.SphereGeometry(1.045, 48, 32), rimMat);
 bh.add(rim);
 
-// disco de acreção
+// disco de acreção (v18: alcance radial estendido e maior densidade de raios no mesmo shader)
 const diskMat = new T.ShaderMaterial({
   uniforms: { uTime: { value: 0 }, uHeat: { value: 1 }, uR: { value: 3 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -113,24 +113,25 @@ const diskMat = new T.ShaderMaterial({
     float fbm(vec2 p){ float v = 0.0, a = 0.55; for(int i=0;i<5;i++){ v += a*noise(p); p = mat2(1.6,1.2,-1.2,1.6)*p; a *= 0.5; } return v; }
     void main(){
       vec2 p = vUv*2.0 - 1.0; float r = length(p);
-      if(r < 0.30 || r > 1.0) discard;
-      float rr = (r - 0.30) / 0.70;
+      if(r < 0.195 || r > 1.0) discard;
+      float rr = (r - 0.195) / 0.805;
       vec2 dir = p / max(r, 1e-4);
-      float d = uTime * (2.2 / (0.30 + rr * 1.5));
+      float d = uTime * (2.2 / (0.24 + rr * 1.55));
       float cs = cos(d), sn = sin(d);
       vec2 q = mat2(cs, -sn, sn, cs) * dir;
       float sw = fbm(q * 2.6 + vec2(rr * 5.0, uTime * 0.08));
-      // v17: densidade radial ampliada em >4x no mesmo shader (sem overdraw extra no mobile)
-      float bands = fbm(vec2(rr * 150.0 + sw * 2.4, sw * 2.0));
-      float thin = pow(0.5 + 0.5 * sin(rr * 290.0 + sw * 9.0), 4.0);
-      float micro = pow(0.5 + 0.5 * sin(rr * 460.0 - sw * 5.0), 5.0) * (1.0 - smoothstep(0.62, 0.96, rr));
-      float amber = smoothstep(0.52, 0.72, fbm(vec2(rr * 68.0 + 7.3, sw)));
+      // v18: mais raios distribuídos ao longo de todo o novo comprimento radial (sem overdraw extra no mobile)
+      float bands = fbm(vec2(rr * 240.0 + sw * 2.6, sw * 2.0));
+      float thin = pow(0.5 + 0.5 * sin(rr * 460.0 + sw * 9.5), 3.6);
+      float micro = pow(0.5 + 0.5 * sin(rr * 720.0 - sw * 5.5), 4.5) * (1.0 - smoothstep(0.74, 0.99, rr));
+      float outerRings = pow(0.5 + 0.5 * sin(rr * 310.0 + sw * 6.0 + 1.7), 3.2) * smoothstep(0.18, 0.45, rr) * (1.0 - smoothstep(0.84, 1.0, rr));
+      float amber = smoothstep(0.50, 0.72, fbm(vec2(rr * 108.0 + 7.3, sw)));
       vec3 col = mix(vec3(0.0, 0.16, 0.24), vec3(0.04, 0.72, 0.82), smoothstep(0.3, 0.7, bands));
       col = mix(col, vec3(1.0, 0.62, 0.30), amber * 0.9);
-      col = mix(col, vec3(0.75, 1.0, 1.0), (thin * 0.8 + micro * 0.65) * exp(-rr * 2.1));
-      float knot = exp(-pow((rr - 0.22) / 0.07, 2.0)) * pow(max(0.0, q.x), 40.0);   // ponto quente em órbita
-      float inten = (0.14 + 1.45 * bands * bands + 0.85 * thin + 0.55 * micro) * (0.35 + 0.9 * exp(-rr * 2.2)) * uHeat;
-      float edge = smoothstep(0.0, 0.04, rr) * (1.0 - smoothstep(0.55, 1.0, r));
+      col = mix(col, vec3(0.75, 1.0, 1.0), (thin * 0.78 + micro * 0.60 + outerRings * 0.52) * exp(-rr * 1.45));
+      float knot = exp(-pow((rr - 0.18) / 0.06, 2.0)) * pow(max(0.0, q.x), 40.0);   // ponto quente em órbita
+      float inten = (0.14 + 1.45 * bands * bands + 0.85 * thin + 0.55 * micro + 0.50 * outerRings) * (0.38 + 0.88 * exp(-rr * 1.45)) * uHeat;
+      float edge = smoothstep(0.0, 0.035, rr) * (1.0 - smoothstep(0.72, 1.0, r));
       gl_FragColor = vec4(col * inten + vec3(0.8, 1.0, 1.0) * knot * 1.6, edge);
     }`,
   transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide,
@@ -148,7 +149,7 @@ frontMat.blending = T.NormalBlending;               // cobre o que está atrás,
 frontMat.vertexShader = 'varying vec2 vUv; varying float vSide; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vec3 c = modelMatrix[3].xyz; vSide = dot(normalize(w.xyz - c), normalize(cameraPosition - c)); gl_Position = projectionMatrix * viewMatrix * w; }';
 frontMat.fragmentShader = diskMat.fragmentShader
   .replace('varying vec2 vUv;', 'varying vec2 vUv; varying float vSide;')
-  .replace('knot * 1.6, edge);', 'knot * 1.6, edge * smoothstep(0.0, 0.18, vSide) * (1.0 - smoothstep(0.62, 0.90, r)));');
+  .replace('knot * 1.6, edge);', 'knot * 1.6, edge * smoothstep(0.0, 0.18, vSide) * (1.0 - smoothstep(0.76, 0.98, r)));');
 const diskFront = new T.Mesh(diskGeo, frontMat);
 diskFront.renderOrder = 8;                          // o aro redondo é 7
 disk.add(diskFront);                                // acompanha posição, inclinação e tamanho do disco
@@ -1508,34 +1509,10 @@ const holeShellWire = new T.LineSegments(
   new T.LineBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0.12, blending: T.AdditiveBlending, depthWrite: false })
 );
 ctx.scene.add(holeShellWire);
-// ---- CASCA DE DIFICULDADE EXPANSIVA (v17): cresce até a última casca em 60 minutos
-// Qualquer objeto que a atravesse diminui de tamanho e aumenta a velocidade.
-const diffShellMat = new T.ShaderMaterial({
-  uniforms: {
-    uColorA: { value: new T.Color(0x00e5ff) },
-    uColorB: { value: new T.Color(0xffb347) },
-    uTime: { value: 0 },
-  },
-  vertexShader:
-    'varying vec3 vN; varying vec3 vV; varying vec3 vL;\n' +
-    'void main(){ vL = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-  fragmentShader:
-    'uniform vec3 uColorA; uniform vec3 uColorB; uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec3 vL;\n' +
-    'void main(){\n' +
-    '  float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.6);\n' +
-    '  float band = 0.5 + 0.5 * sin(vL.y * 14.0 - uTime * 1.4 + sin(vL.x * 8.0 + uTime * 0.6));\n' +
-    '  float pulse = 0.78 + 0.22 * sin(uTime * 1.8);\n' +
-    '  vec3 col = mix(uColorA, uColorB, 0.32 + 0.45 * band);\n' +
-    '  float a = (f * 0.22 + 0.012 * band) * pulse;\n' +
-    '  gl_FragColor = vec4(col * a * 1.35, a);\n' +
-    '}',
-  transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide,
-});
-const diffShellMesh = new T.Mesh(new T.SphereGeometry(1, 48, 28), diffShellMat);
-diffShellMesh.renderOrder = 2;
-diffShellMesh.frustumCulled = false;
-diffShellMesh.scale.setScalar(DIFF_SHELL_CFG.startShell * 7.5);
-ctx.scene.add(diffShellMesh);
+// ---- CASCA DE DIFICULDADE EXPANSIVA (v18): fronteira invisível marcada apenas pelas partículas em órbita
+// Cresce até a última casca em 60 minutos; quem atravessa reduz tamanho (0.68x) e aumenta velocidade (1.48x).
+const diffShellMat = null;
+const diffShellMesh = null;
 
 function checkDiffCrossing(obj, shellNow, dt) {
   const ds = ctx.state.diffShell !== undefined ? ctx.state.diffShell : DIFF_SHELL_CFG.startShell;
@@ -3782,8 +3759,8 @@ function updateBullets(dt) {
 }
 
 
-// anel de fótons fino e nítido, sempre de frente para a câmera (v17: >4x densidade de anéis no mesmo shader)
-const photonRing = new T.Mesh(new T.RingGeometry(1.0, 1.85, 160, 1), new T.ShaderMaterial({
+// anel de fótons fino e nítido, sempre de frente para a câmera (v18: alcance radial estendido e maior densidade no mesmo shader)
+const photonRing = new T.Mesh(new T.RingGeometry(1.0, 2.55, 160, 1), new T.ShaderMaterial({
   uniforms: { uN: { value: new T.Vector3(0, 1, 0) }, uTime: diskMat.uniforms.uTime },
   vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
@@ -3794,24 +3771,25 @@ const photonRing = new T.Mesh(new T.RingGeometry(1.0, 1.85, 160, 1), new T.Shade
       float tip = length(uN.xy);   // 0 = disco visto de cima, 1 = visto de lado
       float along = abs(dot(vP / r, uN.xy / max(tip, 1e-4)));
       float g = mix(1.0, along * along, tip);
-      float out2 = 1.48;   // aro redondo: mesma medida em todas as direções
+      float out2 = 2.28;   // aro externo estendido (mesma geometria única, sem overdraw extra)
       vec3 col = vec3(0.7, 1.0, 1.0) * line(r - 1.06, 0.022) * 1.2
         + vec3(0.05, 0.8, 0.9) * line(r - 1.13, 0.07) * 0.8
-        + vec3(1.0, 0.66, 0.34) * line(r - out2 + 0.09, 0.022) * (0.25 + 0.75 * g)
-        + vec3(0.05, 0.65, 0.8) * line(r - out2, 0.05) * (0.2 + 0.8 * g);
-      // camadas entre o centro negro e o aro externo (v17: >4x mais anéis finos em shader único)
+        + vec3(0.10, 0.75, 0.92) * line(r - 1.66, 0.035) * (0.25 + 0.75 * g)
+        + vec3(1.0, 0.66, 0.34) * line(r - out2 + 0.11, 0.025) * (0.25 + 0.75 * g)
+        + vec3(0.05, 0.65, 0.8) * line(r - out2, 0.06) * (0.2 + 0.8 * g);
+      // camadas entre o centro negro e o aro externo (v18: raios mais densos em todo o raio ampliado)
       float a = atan(vP.y, vP.x);
       float u = (r - 1.08) / (out2 - 1.08);
-      float band = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.9, 1.08, u));
+      float band = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.92, 1.08, u));
       float wob = 1.4 * sin(a * 2.0 - uTime * 0.7) + 0.8 * sin(a * 5.0 + uTime * 0.4);
-      float fine = pow(0.5 + 0.5 * sin(u * 220.0 + wob * 1.6), 3.0);
-      float ultra = pow(0.5 + 0.5 * sin(u * 340.0 - wob * 1.1), 4.0);
-      float wide = 0.5 + 0.5 * sin(u * 84.0 - wob * 0.7 + 1.3);
-      vec3 lay = mix(vec3(0.02, 0.55, 0.72), vec3(1.0, 0.64, 0.32), smoothstep(0.72, 0.95, 0.5 + 0.5 * sin(u * 56.0 + 2.0)));
-      lay = mix(lay, vec3(0.7, 1.0, 1.0), (fine * 0.55 + ultra * 0.45) * (1.0 - u) * 0.62);
-      col += lay * band * (0.14 + 0.62 * fine + 0.42 * ultra + 0.32 * wide) * (0.45 + 0.55 * g) * (1.0 - 0.32 * u);
-      float v = max(u, 0.0);   // mesmo esmaecimento do disco: forte por dentro, sumindo para fora
-      col *= min(1.0, 0.3 + 0.9 * exp(-v * 2.2)) * (1.0 - 0.75 * smoothstep(0.55, 1.15, v));
+      float fine = pow(0.5 + 0.5 * sin(u * 340.0 + wob * 1.8), 3.0);
+      float ultra = pow(0.5 + 0.5 * sin(u * 520.0 - wob * 1.2), 4.0);
+      float wide = 0.5 + 0.5 * sin(u * 130.0 - wob * 0.7 + 1.3);
+      vec3 lay = mix(vec3(0.02, 0.55, 0.72), vec3(1.0, 0.64, 0.32), smoothstep(0.70, 0.95, 0.5 + 0.5 * sin(u * 86.0 + 2.0)));
+      lay = mix(lay, vec3(0.7, 1.0, 1.0), (fine * 0.55 + ultra * 0.45) * (1.0 - u * 0.75) * 0.62);
+      col += lay * band * (0.14 + 0.62 * fine + 0.42 * ultra + 0.32 * wide) * (0.45 + 0.55 * g) * (1.0 - 0.25 * u);
+      float v = max(u, 0.0);   // esmaecimento suave estendido até o raio externo
+      col *= min(1.0, 0.32 + 0.9 * exp(-v * 1.55)) * (1.0 - 0.78 * smoothstep(0.68, 1.12, v));
       gl_FragColor = vec4(col, 1.0);
     }`,
   transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide,

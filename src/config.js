@@ -164,6 +164,13 @@ export const DIFF_SHELL_CFG = {
   replenishRate: 18,
 };
 
+// Zonas críticas do buraco negro (v18): colisão fatal no horizonte e corte do piloto automático
+export const BH_ZONE_CFG = {
+  fatalMul: 1.06,        // contato fatal com o horizonte/aro de fótons (× Rw)
+  critMul: 1.48,         // zona crítica: desliga automaticamente o piloto automático (× Rw)
+  tutorialSafeMul: 1.35, // margem segura mantida apenas durante o modo Tutorial (× Rw)
+};
+
 // Configuração do medidor discreto de FPS / frame-time (visível no modo INFO)
 export const PERF_METER_CFG = {
   emaAlpha: 0.15,

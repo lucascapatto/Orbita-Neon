@@ -1,7 +1,7 @@
 // Órbita Neon — Service Worker offline-first (Fase 4: PWA / TWA)
 // Pré-carrega todos os módulos, estilos, Three.js local, áudios e ícones para execução 100% offline.
 
-const CACHE_NAME = 'orbita-neon-v16';
+const CACHE_NAME = 'orbita-neon-v17';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -18,6 +18,10 @@ const PRECACHE_ASSETS = [
   './assets/audio/emp.mp3',
   './assets/audio/thruster.mp3',
   './assets/audio/hull.mp3',
+  './assets/audio/ui_hover.mp3',
+  './assets/audio/ui_click.mp3',
+  './assets/audio/ui_cancel.mp3',
+  './assets/audio/ui_start.mp3',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './assets/icons/icon-maskable-512.png',

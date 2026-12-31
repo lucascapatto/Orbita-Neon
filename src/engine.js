@@ -19,6 +19,7 @@ import {
   BULLET_REACH,
   C_US,
   DEATH_T,
+  DIFF_SHELL_CFG,
   DUST_CONTACT,
   DUST_SIZE,
   HEAT_COOL,
@@ -105,7 +106,8 @@ const fmtTime = (s) => {
 const state = {
   mode: 'menu', // menu | playing | paused | over
   score: 0, level: 0, hull: 100, combo: 0, comboT: 0,
-  invuln: 0, shieldPulse: 0, god: false, noAst: false, showHits: false, hideShells: true, sensors: false,
+  invuln: 0, shieldPulse: 0, god: false, noAst: false, showHits: false, hideShells: true, sensors: true,
+  diffShell: DIFF_SHELL_CFG.startShell, camView: 0, tutorial: false,
   camMode: false, camPrev: null, camSaved: null, cam: { az: 0, el: 0.5, dist: 14 }, run: 0, time: 0, R: R_MIN, Rtarget: R_MIN, speedMul: 1, slow: 1,
   flash: 0, hurt: 0, fade: 0, shake: 0, hitstop: 0, motionBlur: 0, spawnT: 0, fireCD: 0, toasts: 0, spin: 0, camPsi: 0.69, bombCD: 0, missileCD: 0, nitro: 1, nitroOn: false, nitroArmed: false, nitroLock: false, nitroHeat: 0, nitroHeatHold: 0, heat: 0, heatHold: 0, overheat: false,
   best: 0, victoryT: 0, victoryR0: 3, finalScale: false, introT: 0, introTh: 1.45,
@@ -244,7 +246,7 @@ const objSizeF = (p) => {
 // perto do buraco negro tudo fica mais lento: 100% na casca, caindo até 35% na borda
 const slowF = (p) => 1 - (1 - SLOW_EDGE) * (1 - objSizeF(p)) / 0.8;
 const shipHalf = () => 0.5 * sk() * objSizeF(ctx.ship.position);    // raio de contato da nave
-const astRadius = (a) => a.radius * a.grow * limitSizeF(a.shell, a.radius);   // raio efetivo (desenho e colisão)
+const astRadius = (a) => a.radius * a.grow * (a.diffSizeMul !== undefined ? a.diffSizeMul : 1) * limitSizeF(a.shell, a.radius);   // raio efetivo (desenho e colisão)
 const dustRadius = (d) => d.radius * (d.grow || 0) * limitSizeF(d.shell, d.radius);
 const dustContactR = (d) => Math.max(dustRadius(d), DUST_CONTACT * wscale());   // área de contato da poeira
 const bhRotRate = () => 0.0134 * speedF(state.R) * state.speedMul;   // giro do disco (mesmo ritmo visual de antes, √R e o nível)
@@ -287,7 +289,11 @@ const shipState = {
 };
 
 /* ---------- voo livre 3D ---------- */
-Object.assign(shipState, { pos: new T.Vector3(), q: new T.Quaternion(), fwd: new T.Vector3(0, 0, 1), up: new T.Vector3(0, 1, 0), velocity: new T.Vector3(), w: new T.Vector3(), camQ: new T.Quaternion(), camPull: 0, lim: 0, auto: 0 });
+Object.assign(shipState, {
+  pos: new T.Vector3(), q: new T.Quaternion(), fwd: new T.Vector3(0, 0, 1), up: new T.Vector3(0, 1, 0),
+  velocity: new T.Vector3(), w: new T.Vector3(), camQ: new T.Quaternion(), camPull: 0, lim: 0, auto: 0,
+  orbCamAz: 0, orbCamEl: 0.48, diffSide: 0, diffCrossed: false, diffFx: 0,
+});
 const _camF = new T.Vector3(), _camU = new T.Vector3();
 const _orb = new T.Quaternion(), _ax = new T.Vector3(), _vt = new T.Vector3();
 const _fq = new T.Quaternion(), _fe = new T.Euler(), _fn = new T.Vector3(), _fv = new T.Vector3(), _fm = new T.Matrix4();
@@ -300,6 +306,8 @@ function syncFree() {                       // parte da posição/rumo atuais da
   s.fwd.copy(s.head); s.up.copy(s.dir); s.w.set(0, 0, 0);
   s.camQ.copy(s.q); s.camPull = 0;
   s.lim = 0; s.auto = 0; s.orbit = 0; s.lockT = null; s.attackOn = false; s.chase = false; s.topU = 0; s.apNitro = false;
+  s.orbCamAz = 0; s.orbCamEl = 0.48;
+  s.diffSide = 0; s.diffCrossed = false; s.diffFx = 0;
   s.velocity.copy(s.head).multiplyScalar(s.vel * shellR());
 }
 /* ---------- limite de nível: forçar abaixo do nível 5 ou acima do 30 esquenta; em 100% o piloto automático traz de volta ---------- */
@@ -367,6 +375,7 @@ function toggleOrbit() {
   const shells = [1, ...LEVEL_SHELLS];
   shells.forEach((k, i) => { if (Math.abs(k - s.alt) < Math.abs(shells[n] - s.alt)) n = i; });
   s.orbit = shells[n]; s.lockT = null; s.attackOn = false; s.chase = false;
+  s.orbCamAz = 0; s.orbCamEl = 0.48;
   toast('PILOTO AUTOMÁTICO', 'ORBITANDO O NÍVEL ' + (n + 1));
 }
 // alvo do ataque automático: o da linha do bico ou, se não houver, o visível mais próximo dentro do alcance
@@ -487,16 +496,23 @@ function chaseCandidate() {
   for (const a of ctx.asteroids) if (a.grow >= 0.4 && a.hp > 0) look(a);
   return best;
 }
-function toggleChase() {
+function toggleChase(preferOffscreenV) {
   const s = shipState;
   if (state.mode !== 'playing' || s.auto) return;
   if (s.chase) { s.chase = false; s.lockT = null; toast('PERSEGUIÇÃO', 'DESLIGADA'); return; }
-  const t = chaseCandidate();
-  if (!t) { toast('PERSEGUIÇÃO', 'NENHUM ALVO À FRENTE'); return; }
+  let t = null;
+  if (preferOffscreenV) {
+    const W = window.innerWidth || ctx.FRAME_W || 414;
+    const H = window.innerHeight || ctx.FRAME_H || 896;
+    updateOffscreenNear3(W, H);
+    if (_offAst3[0]) t = _offAst3[0];
+  }
+  if (!t) t = chaseCandidate() || (preferOffscreenV ? nearestTarget() : null);
+  if (!t) { toast('PERSEGUIÇÃO', 'NENHUM ALVO DISPONÍVEL'); return; }
   s.chase = true; s.attackOn = false; s.orbit = 0; engage(t);
-  toast('PERSEGUIÇÃO', 'LIGADA');
+  toast('PERSEGUIÇÃO', preferOffscreenV && _offAst3[0] === t ? 'ALVO V MAIS PRÓXIMO' : 'LIGADA');
 }
-document.getElementById('btn4Btn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); toggleChase(); });
+document.getElementById('btn4Btn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); toggleChase(false); });
 const apBtns = [['orbBtn', 'ÓRBITA', toggleOrbit], ['lockBtn', 'TRAVA', toggleLock]].map(([id, label, fn]) => {
   const b = document.createElement('button');
   b.type = 'button'; b.id = id; b.setAttribute('aria-label', label);
@@ -516,17 +532,19 @@ function updateAutopilot(dt) {
   }
   if ((apTick -= dt) > 0) return;
   apTick = 0.2;
-  const r = document.getElementById('stick').getBoundingClientRect();
-  const box = document.getElementById('touch'), q = box.getBoundingClientRect(), k = q.width / box.offsetWidth || 1;   // o quadro é centralizado e escalado
-  const cx = (r.left + r.width / 2 - q.left) / k, topo = (r.top - q.top) / k;
-  if (r.width) apBtns.forEach((b, i) => { b.style.left = (cx - 55 + i * 70) + 'px'; b.style.top = (topo - 48) + 'px'; });
+  // v17: posicionamento de #orbBtn e #lockBtn 100% controlado pelo CSS responsivo (sem left/top inline)
   apBtns[0].classList.toggle('on', !!s.orbit);
   if (s.chase) {
     if (!s.lockT) { const t = chaseCandidate(); if (t) engage(t); else s.chase = false; }   // sumiu: pega o próximo à frente
     else s.lockTime += dt;                        // suaviza o início do giro (no ataque, quem conta é attackFire)
   }
-  document.getElementById('btn4Btn').classList.toggle('on', !!s.chase);
-  document.getElementById('btn4Btn').classList.toggle('ready', !s.chase && !!chaseCandidate());   // há alvo à frente
+  const b3 = document.getElementById('btn3Btn');
+  if (b3) b3.classList.toggle('on', state.camView > 0);
+  const b4 = document.getElementById('btn4Btn');
+  if (b4) {
+    b4.classList.toggle('on', !!s.chase);
+    b4.classList.toggle('ready', !s.chase && !!chaseCandidate());   // há alvo à frente
+  }
   apBtns[1].classList.toggle('on', !!s.attackOn);
   apBtns[1].classList.toggle('ready', !s.attackOn && !!nearestTarget());
 }
@@ -855,6 +873,7 @@ function setMode(mode) {
   state.mode = mode;
   document.body.classList.toggle('playing', mode === 'playing');
   document.body.classList.toggle('paused', mode === 'paused');
+  document.body.classList.toggle('tutorial', !!state.tutorial && (mode === 'playing' || mode === 'paused'));
   ui.hud.classList.toggle('off', mode === 'menu' || mode === 'over' || mode === 'victory' || mode === 'intro');
   ui.menu.classList.toggle('hidden', mode !== 'menu');
   ui.pause.classList.toggle('hidden', mode !== 'paused');
@@ -865,6 +884,24 @@ function setMode(mode) {
   if (mode !== 'paused') ctx.setCfg(false);
   if (mode !== 'playing') { const hp = document.getElementById('helpPanel'); if (hp) hp.classList.remove('on'); state.nitroArmed = false; state.nitroOn = false; }
   if (mode !== 'playing') { ctx.input.burst = false; ctx.input.fire = false; ctx.input.pointerFire = false; ctx.input.left = ctx.input.right = ctx.input.up = ctx.input.down = ctx.input.pup = ctx.input.pdown = ctx.input.yl = ctx.input.yr = false; ctx.input.ax = 0; ctx.input.ay = 0; ctx.drag = null; if (typeof ctx.stickReset === 'function') ctx.stickReset(); if (typeof ctx.stickRReset === 'function') ctx.stickRReset(); }
+}
+
+// Alternância de câmeras (v17): 0 = Terceira pessoa, 1 = Cabine (cockpit), 2 = Bico / HUD limpa
+const CAM_VIEW_LABELS = ['TERCEIRA PESSOA', 'CABINE (COCKPIT)', 'BICO / HUD LIMPA'];
+function syncCamViewButtons() {
+  const cb = document.getElementById('camBtn');
+  if (cb) {
+    cb.classList.toggle('fp', state.camView > 0);
+    cb.setAttribute('aria-pressed', String(state.camView > 0));
+  }
+  const b3 = document.getElementById('btn3Btn');
+  if (b3) b3.classList.toggle('on', state.camView > 0);
+}
+function cycleCamView() {
+  state.camView = (state.camView + 1) % 3;
+  syncCamViewButtons();
+  toast('CÂMERA', CAM_VIEW_LABELS[state.camView]);
+  return state.camView;
 }
 
 /* ---------- esmaecimento entre telas (cortina preta) ---------- */
@@ -884,10 +921,54 @@ function fadeToBlack(ms, done) {              // cena → preto; done roda com a
 function startGameFaded() {                   // sai da tela inicial / do resultado esmaecendo e entra na partida
   if (startFadeBusy || state.mode === 'playing' || state.mode === 'intro') return;
   startFadeBusy = true;
+  state.tutorial = false;
   Sound.init();                               // o clique no botão libera o áudio antes de escurecer
   fadeToBlack(420, () => {
     startGame();
     requestAnimationFrame(() => { curtainTo(0, 720); startFadeBusy = false; });
+  });
+}
+// Modo Tutorial / Demo (v17): entra direto em ação com piloto automático jogando sozinho
+function startTutorialFaded() {
+  if (startFadeBusy || state.mode === 'playing' || state.mode === 'intro') return;
+  startFadeBusy = true;
+  Sound.init();
+  fadeToBlack(360, () => {
+    Sound.setDrone(1);
+    resetGame();
+    state.tutorial = true;
+    endIntro();
+    const tgt = nearestTarget();
+    shipState.attackOn = true;
+    shipState.chase = false;
+    shipState.orbit = 0;
+    if (tgt) engage(tgt);
+    toast('MODO TUTORIAL', 'PILOTO AUTOMÁTICO ATIVO');
+    requestAnimationFrame(() => { curtainTo(0, 620); startFadeBusy = false; });
+  });
+}
+function exitTutorialTakeover() {
+  if (!state.tutorial) return;
+  state.tutorial = false;
+  shipState.attackOn = false;
+  shipState.lockT = null;
+  shipState.lockFiring = false;
+  shipState.chase = false;
+  document.body.classList.remove('tutorial');
+  toast('CONTROLE MANUAL', 'VOCÊ ASSUMIU A NAVE');
+}
+function returnToMenu() {
+  state.tutorial = false;
+  shipState.attackOn = false;
+  shipState.lockT = null;
+  shipState.lockFiring = false;
+  shipState.chase = false;
+  shipState.orbit = 0;
+  Sound.setDrone(0);
+  fadeToBlack(320, () => {
+    resetGame();
+    setMode('menu');
+    requestAnimationFrame(() => curtainTo(0, 560));
   });
 }
 
@@ -947,12 +1028,13 @@ function spawnInitialField() {
       ctx.spawnAsteroid(i % 2 === 0, { tier: q < 0.22 ? 'big' : q < 0.55 ? 'med' : 'small', born: state.time - 2 });
     }
   }
+  if (ctx.populateDiffShellDust) ctx.populateDiffShellDust();
 }
 
 function resetGame() {
   // vindo da tela inicial: aproveita o campo (e a poeira) que já está lá, sem gerar tudo de novo
   const reuse = state.mode === 'menu' && ctx.asteroids.length > 0;
-  if (reuse) ctx.asteroids.forEach((x) => { x.born = Math.min(x.born, state.time - 2); });
+  if (reuse) ctx.asteroids.forEach((x) => { x.born = Math.min(x.born, state.time - 2); x.diffSide = 0; x.diffCrossed = false; x.diffFx = 0; x.diffSizeMul = 1; });
   if (!reuse) ctx.clearAsteroids();
   if (!reuse) ctx.clearDust();
   ctx.clearBoss();
@@ -960,6 +1042,7 @@ function resetGame() {
   ctx.clearParticles();
   state.score = 0; state.level = 0; state.hull = 100; state.combo = 0; state.comboT = 0; state.kills = 0;
   state.R = R_FIXO; state.Rtarget = R_FIXO; state.speedMul = 1; state.slow = 1;
+  state.diffShell = DIFF_SHELL_CFG.startShell;
   state.victoryT = 0; state.finalScale = false;
   ctx.bombFila = []; ctx.bombSom = -9; state.run = 0; state.invuln = 1.6; state.coast = false; state.shieldHit = false; state.shieldPulse = 0; ctx.clearPuffs(); state.flash = 0; state.hurt = 0; state.shake = 0; state.hitstop = 0; state.motionBlur = 0; _shakeKick.set(0, 0, 0); state.spawnT = 0; state.fireCD = 0; state.bombCD = 0; state.missileCD = 0;
   state.nitro = 1; state.nitroOn = false; state.nitroArmed = false; state.nitroLock = false;
@@ -967,6 +1050,8 @@ function resetGame() {
   state.heat = 0; state.heatHold = 0; state.overheat = false; ctx.input.burst = false; ctx.input.lever = 0; { const kn = document.getElementById('leverKnob'); if (kn) kn.style.top = '90%'; }
   ctx.missiles.forEach((m) => { m.alive = false; m.target = null; m.obj.visible = false; });
   shipState.dir.copy(_d0); shipState.head.copy(_h0); shipState.face.copy(_h0); shipState.vel = SPD_CRUISE * speedF(state.R); shipState.alt = 1; shipState.pitch = 0; bossState.alt = 1;
+  shipState.diffSide = 0; shipState.diffCrossed = false; shipState.diffFx = 0;
+  bossState.diffSide = 0; bossState.diffCrossed = false; bossState.diffFx = 0;
   shipState.aimT = 0; shipState.bank = 0; shipState.fall = 0; shipState.alive = true;
   ctx.ship.visible = true;
   ctx.shipPxEl.style.display = 'none';
@@ -978,6 +1063,8 @@ function resetGame() {
   ui.combo.classList.remove('on');
   if (!reuse && !state.noAst) spawnInitialField();
   if (!reuse) for (let i = 0; i < 44; i++) { ctx.spawnDust(); if (ctx.dust.length) ctx.dust[ctx.dust.length - 1].born = state.time - 1; }
+  if (ctx.populateDiffShellDust) ctx.populateDiffShellDust();
+  syncCamViewButtons();
   lastHud = { score: -1, hull: -1, level: '', time: '', boss: '', vel: -1, bomb: '', bombBar: -1, missile: '', nitro: '', nitroOn: false, nitroWarm: false, heat: -1, overheat: false, dev: '' };
 }
 
@@ -1193,7 +1280,183 @@ const _hudSymState = {
   },
   pip: { visible: false, x: 0, y: 0, tLead: 0, inRange: false, onTarget: false },
   gun: { x: 0, y: 0 },
+  chevrons: {
+    blackHole: { visible: false, x: 0, y: 0, angle: 0, dist: 0, stroke: 0 },
+    asteroids: [
+      { visible: false, x: 0, y: 0, angle: 0, dist: 0, stroke: 0 },
+      { visible: false, x: 0, y: 0, angle: 0, dist: 0, stroke: 0 },
+      { visible: false, x: 0, y: 0, angle: 0, dist: 0, stroke: 0 },
+    ],
+  },
 };
+
+// Buffers pré-alocados para os 3 asteroides mais próximos fora da tela (zero alocações por frame)
+const _offAst3 = [null, null, null];
+const _offAst3D = [Infinity, Infinity, Infinity];
+const _offCamP = new T.Vector3(), _offNdc = new T.Vector3();
+const _orbF = new T.Vector3(), _orbR = new T.Vector3(), _orbU = new T.Vector3(), _orbOff = new T.Vector3(), _orbPiv = new T.Vector3();
+// Inércia e recuo da câmera em primeira pessoa (cabine / bico)
+let _fpSwayX = 0, _fpSwayY = 0, _fpRoll = 0, _fpRecoilZ = 0, _fpPrevVel = 0;
+
+function updateOffscreenNear3(W, H) {
+  _offAst3[0] = null; _offAst3[1] = null; _offAst3[2] = null;
+  _offAst3D[0] = Infinity; _offAst3D[1] = Infinity; _offAst3D[2] = Infinity;
+  if (!ctx.camera || !ctx.ship) return;
+  ctx.camera.updateMatrixWorld();
+  const inv = ctx.camera.matrixWorldInverse;
+  const list = ctx.asteroids;
+  const sx = ctx.ship.position.x, sy = ctx.ship.position.y, sz = ctx.ship.position.z;
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    if (!a || a.grow < 0.4 || a.hp <= 0) continue;
+    const p = a.mesh.position;
+    _offCamP.copy(p).applyMatrix4(inv);
+    _offNdc.copy(p).project(ctx.camera);
+    const inView = (_offCamP.z < -0.05) && Math.abs(_offNdc.x) <= 0.94 && Math.abs(_offNdc.y) <= 0.90;
+    if (inView) continue;
+    const dx = p.x - sx, dy = p.y - sy, dz = p.z - sz;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= _offAst3D[2]) continue;
+    if (d2 < _offAst3D[0]) {
+      _offAst3[2] = _offAst3[1]; _offAst3D[2] = _offAst3D[1];
+      _offAst3[1] = _offAst3[0]; _offAst3D[1] = _offAst3D[0];
+      _offAst3[0] = a; _offAst3D[0] = d2;
+    } else if (d2 < _offAst3D[1]) {
+      _offAst3[2] = _offAst3[1]; _offAst3D[2] = _offAst3D[1];
+      _offAst3[1] = a; _offAst3D[1] = d2;
+    } else {
+      _offAst3[2] = a; _offAst3D[2] = d2;
+    }
+  }
+}
+
+// Desenha um chevron "V" aberto (apenas 2 arestas, sem base) apontando na direção (ang)
+function drawChevronV(g, x, y, ang, size, lineW, color, glow) {
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const wing = size * 0.62;
+  const tipX = x + ca * (size * 0.52);
+  const tipY = y + sa * (size * 0.52);
+  const backX = x - ca * (size * 0.44);
+  const backY = y - sa * (size * 0.44);
+  const px = -sa * wing, py = ca * wing;
+  g.save();
+  g.strokeStyle = color;
+  g.lineWidth = lineW;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  if (glow) { g.shadowColor = color; g.shadowBlur = glow; }
+  g.beginPath();
+  g.moveTo(backX + px, backY + py);
+  g.lineTo(tipX, tipY);
+  g.lineTo(backX - px, backY - py);
+  g.stroke();
+  g.restore();
+}
+
+// Moldura sutil de canopy + painel inferior translúcido/holográfico na câmera Cabine (v17)
+function drawCockpitOverlay(g, W, H, u, alpha) {
+  if (alpha <= 0.01) return;
+  const isTouch = document.body.classList.contains('touch');
+  const isLow = document.body.classList.contains('baixo') || H < 500;
+  const ox = _fpSwayX * 26 * u;
+  const oy = _fpSwayY * 22 * u + _fpRecoilZ * 14 * u;
+  const rot = _fpRoll * 0.55;
+  const dashH = isLow ? 52 : (isTouch ? 86 : 92);
+  const dashBaseY = isTouch ? (H - (isLow ? 4 : 18)) : (H + 2);
+  g.save();
+  g.globalAlpha = clamp(alpha, 0, 1);
+  g.translate(W * 0.5 + ox, H * 0.5 + oy);
+  g.rotate(rot);
+  g.translate(-W * 0.5, -H * 0.5);
+
+  // Hastes sutis do canopy (não cobrem a mira nem o centro da ação)
+  const beamW = Math.max(2, 3.2 * u);
+  g.strokeStyle = 'rgba(0, 224, 255, 0.24)';
+  g.lineWidth = beamW;
+  g.beginPath();
+  g.moveTo(W * 0.0, H * 0.18);
+  g.lineTo(W * 0.16, -8);
+  g.moveTo(W * 1.0, H * 0.18);
+  g.lineTo(W * 0.84, -8);
+  g.moveTo(W * 0.16, -8);
+  g.quadraticCurveTo(W * 0.5, H * 0.045, W * 0.84, -8);
+  g.stroke();
+
+  g.strokeStyle = 'rgba(8, 22, 46, 0.56)';
+  g.lineWidth = beamW * 3.4;
+  g.beginPath();
+  g.moveTo(W * -0.02, H * 0.22);
+  g.lineTo(W * 0.145, -14);
+  g.moveTo(W * 1.02, H * 0.22);
+  g.lineTo(W * 0.855, -14);
+  g.stroke();
+
+  // Painel inferior translúcido/holográfico centralizado (deixa livre os clusters laterais touch)
+  const pw = Math.min(isLow ? 220 : 250, W * 0.56);
+  const px0 = (W - pw) * 0.5;
+  const py0 = dashBaseY - dashH;
+  const py1 = dashBaseY - 6;
+  const ch = 12 * u;
+
+  g.fillStyle = 'rgba(4, 16, 36, 0.44)';
+  g.strokeStyle = 'rgba(0, 232, 255, 0.42)';
+  g.lineWidth = 1.3 * u;
+  g.beginPath();
+  g.moveTo(px0 + ch, py0);
+  g.lineTo(px0 + pw - ch, py0);
+  g.lineTo(px0 + pw, py0 + ch);
+  g.lineTo(px0 + pw, py1);
+  g.lineTo(px0, py1);
+  g.lineTo(px0, py0 + ch);
+  g.closePath();
+  g.fill();
+  g.stroke();
+
+  // Horizonte artificial minimalista no centro do painel
+  const hCx = W * 0.5, hCy = py0 + dashH * 0.46;
+  const hR = Math.min(34, pw * 0.16);
+  g.strokeStyle = 'rgba(93, 255, 178, 0.48)';
+  g.lineWidth = 1.1 * u;
+  g.beginPath();
+  g.moveTo(hCx - hR, hCy); g.lineTo(hCx - hR * 0.35, hCy);
+  g.moveTo(hCx + hR * 0.35, hCy); g.lineTo(hCx + hR, hCy);
+  g.arc(hCx, hCy, hR * 0.22, 0, Math.PI * 2);
+  g.stroke();
+
+  // Micro-telemetria de cabine: velocidade, casco, nitro e calor
+  const s = shipState;
+  const pctLuz = Math.round(100 * Math.abs(s.vel) * SHELL_R / C_US);
+  const hp = Math.max(0, Math.round(state.hull));
+  const nt = Math.round(state.nitro * 100);
+  const ht = Math.round(state.heat * 100);
+  const fSize = Math.max(8, Math.round((isLow ? 8.5 : 9.5) * u));
+  g.font = '700 ' + fSize + 'px ui-monospace,SFMono-Regular,Menlo,monospace';
+  g.textBaseline = 'middle';
+
+  g.fillStyle = hp <= 34 ? '#ff5a6a' : '#8dffc8';
+  g.textAlign = 'left';
+  g.fillText('CSC ' + hp + '%', px0 + 10 * u, hCy);
+
+  g.fillStyle = '#9beeff';
+  g.textAlign = 'right';
+  g.fillText(pctLuz + '% c', px0 + pw - 10 * u, hCy);
+
+  if (!isLow) {
+    const barY = py1 - 12 * u;
+    const barW = pw * 0.34;
+    // Barra de nitro
+    g.fillStyle = 'rgba(255,120,190,.22)';
+    g.fillRect(px0 + 12 * u, barY, barW, 3.2 * u);
+    g.fillStyle = state.nitroLock ? '#ff5a4a' : '#ff7ab8';
+    g.fillRect(px0 + 12 * u, barY, barW * clamp(nt / 100, 0, 1), 3.2 * u);
+    // Barra de calor do canhão
+    g.fillStyle = 'rgba(255,170,70,.22)';
+    g.fillRect(px0 + pw - 12 * u - barW, barY, barW, 3.2 * u);
+    g.fillStyle = state.overheat ? '#ff3b5c' : '#ffd166';
+    g.fillRect(px0 + pw - 12 * u - barW, barY, barW * clamp(ht / 100, 0, 1), 3.2 * u);
+  }
+  g.restore();
+}
 
 function getTargetVelocity(t, out) {
   if (!t) return out.set(0, 0, 0);
@@ -1621,6 +1884,62 @@ function drawAim(dt, playing) {
     g.fillText('LONGE', _ptGun.x, Math.min(H - padBot - 4 * u, _ptGun.y + gr + 13 * u));
   }
   g.restore();
+
+  // ---------- 5) Indicadores de borda em "V" (chevron aberto, sem base) — v17 ----------
+  const cxEdge = W * 0.5, cyEdge = H * 0.5;
+  const rxEdge = Math.max(48, W * 0.5 - Math.max(padL, padR) - 10 * u);
+  const ryEdge = Math.max(48, H * 0.5 - Math.max(padTop, padBot) * 0.65 - 12 * u);
+
+  // 5a) Buraco negro: "V" ciano quando fora da tela, espessura dinâmica pela distância até o horizonte
+  const chBh = _hudSymState.chevrons.blackHole;
+  chBh.visible = false;
+  if (ctx.bh) {
+    ctx.bh.getWorldPosition(_arrP);
+    _arrV.copy(_arrP).applyMatrix4(ctx.camera.matrixWorldInverse);
+    _arrN.copy(_arrP).project(ctx.camera);
+    const bhSeen = _arrV.z < -0.05 && Math.abs(_arrN.x) <= 0.90 && Math.abs(_arrN.y) <= 0.85;
+    if (!bhSeen) {
+      let sx = _arrV.x, sy = -_arrV.y;
+      if (Math.hypot(sx, sy) < 1e-4) { sx = 0; sy = 1; }
+      const ang = Math.atan2(sy, sx);
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const ex = cxEdge + ca * rxEdge * 0.96;
+      const ey = clamp(cyEdge + sa * ryEdge * 0.92, padTop + 14 * u, H - padBot - 14 * u);
+      const distBh = Math.max(0.1, ctx.ship.position.length() - state.R * view.ns);
+      const closeBh = clamp(1 - (distBh - 2.0) / 48.0, 0, 1);
+      const lwBh = lerp(1.4, 4.8, closeBh * closeBh) * u;
+      drawChevronV(g, ex, ey, ang, (14 + closeBh * 7) * u, lwBh, '#48d8ff', 6 + closeBh * 6);
+      chBh.visible = true; chBh.x = ex; chBh.y = ey; chBh.angle = ang; chBh.dist = distBh; chBh.stroke = lwBh;
+    }
+  }
+
+  // 5b) 3 asteroides mais próximos fora da tela: "V" aberto com espessura dinâmica pela distância
+  updateOffscreenNear3(W, H);
+  for (let i = 0; i < 3; i++) {
+    const chA = _hudSymState.chevrons.asteroids[i];
+    chA.visible = false;
+    const a = _offAst3[i];
+    if (!a) continue;
+    _arrP.copy(a.mesh.position);
+    _arrV.copy(_arrP).applyMatrix4(ctx.camera.matrixWorldInverse);
+    let sx = _arrV.x, sy = -_arrV.y;
+    if (Math.hypot(sx, sy) < 1e-4) { sx = 0; sy = -1; }
+    const ang = Math.atan2(sy, sx);
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const ex = clamp(cxEdge + ca * rxEdge * 0.95, padL + 10 * u, W - padR - 10 * u);
+    const ey = clamp(cyEdge + sa * ryEdge * 0.90, padTop + 14 * u, H - padBot - 14 * u);
+    const distA = Math.sqrt(_offAst3D[i]);
+    const closeA = clamp(1 - (distA - 2.5) / 55.0, 0, 1);
+    const lwA = lerp(1.3, 4.6, closeA * closeA) * u;
+    const colA = (i === 0 && closeA > 0.45) ? '#ff5a48' : '#ff8c42';
+    drawChevronV(g, ex, ey, ang, (11 + closeA * 7) * u, lwA, colA, 4 + closeA * 5);
+    chA.visible = true; chA.x = ex; chA.y = ey; chA.angle = ang; chA.dist = distA; chA.stroke = lwA;
+  }
+
+  // ---------- 6) Cabine holográfica em 1ª pessoa (apenas camView === 1; Bico === 2 fica limpo) ----------
+  if (state.camView === 1 && (shipState.topU || 0) < 0.35) {
+    drawCockpitOverlay(g, W, H, u, 1 - (shipState.topU || 0) / 0.35);
+  }
 }
 
 
@@ -1684,6 +2003,10 @@ function update(dt) {
   ctx.limitWire.scale.setScalar(Rs * LIMIT_OUT * 1.002);
   for (let i = 0; i < ctx.astShellWires.length; i++) ctx.astShellWires[i].scale.setScalar(Rs * ctx.astShellWires[i].userData.k);
   ctx.holeShellWire.scale.setScalar(Rw * 1.01);
+  // v17: somente a casca de dificuldade expansiva cresce ao longo de 60 minutos (até LIMIT_OUT)
+  state.diffShell = lerp(DIFF_SHELL_CFG.startShell, DIFF_SHELL_CFG.endShell, clamp(state.run / MATCH_TIME, 0, 1));
+  if (ctx.diffShellMesh) ctx.diffShellMesh.scale.setScalar(Rs * state.diffShell);
+  if (ctx.diffShellMat) ctx.diffShellMat.uniforms.uTime.value = state.time;
 
   // ---- nave: voa sobre a casca (rumo + velocidade), câmera sempre atrás dela
   const ss = shipState;
@@ -1724,10 +2047,20 @@ function update(dt) {
   }
   state.nitroOn = wantNitro;
   if (wantNitro && !wasNitro) Sound.nitro();        // só toca quando o nitro realmente acende
+  // v17: travessia da casca expansiva de dificuldade altera velocidade e tamanho da nave
+  const prevShipCross = !!shipState.diffCrossed;
+  const shipDiffFx = ctx.checkDiffCrossing ? ctx.checkDiffCrossing(shipState, shipState.alt, dt) : 0;
+  if (playing && !prevShipCross && shipState.diffCrossed) {
+    toast('CASCA EXPANSIVA', 'ESCALA REDUZIDA · VELOCIDADE AMPLIADA');
+  }
+  const shipDiffSpdMul = 1 + (DIFF_SHELL_CFG.speedBoost - 1) * shipDiffFx;
+  const shipDiffSzMul = 1 + (DIFF_SHELL_CFG.shrinkFactor - 1) * shipDiffFx;
+  const bossDiffFx = (bossState.active && ctx.checkDiffCrossing) ? ctx.checkDiffCrossing(bossState, bossState.alt, dt) : 0;
+  const bossDiffSzMul = 1 + (DIFF_SHELL_CFG.shrinkFactor - 1) * bossDiffFx;
   // velocidade da nave presa só ao raio aparente do buraco negro (3/R = inverso do raio, 2πR):
   // o teto de referência é no buraco negro pequeno; quanto maior ele aparece, menos graus por segundo
-  const cruise = SPD_CRUISE * sizeF;
-  const speedMax = SPD_MAX * sizeF;
+  const cruise = SPD_CRUISE * sizeF * shipDiffSpdMul;
+  const speedMax = SPD_MAX * sizeF * shipDiffSpdMul;
   const speedCap = speedMax * (state.nitroOn ? NITRO_MUL : 1);
   let speedGoal = ss.vel;                                 // sem ré: soltar mantém a velocidade
   if (state.mode === 'menu') speedGoal = cruise * (1 + 0.30 * Math.sin(state.time * 0.21));
@@ -1744,6 +2077,10 @@ function update(dt) {
   else if (!playing || throttle < 0) state.coast = false;
   if (state.coast && byLever) speedGoal = Math.max(speedGoal, ss.vel);
   if (state.nitroOn) speedGoal = Math.max(speedGoal, speedCap);
+  if (flying && state.tutorial) {
+    if (!ss.attackOn) ss.attackOn = true;
+    if (state.hull < 35) state.hull = 35;
+  }
   if (flying) updateAutopilot(dt);
   ctx.showAutopilot(dt, speedMax);
   if (ss.orbit) speedGoal = Math.max(speedGoal, cruise);      // parada não orbita
@@ -1967,39 +2304,57 @@ function update(dt) {
     ss.camQ.slerp(ss.q, 1 - Math.exp(-7 * dt));
     ss.camPull = damp(ss.camPull, 0.16 * spdFrac + (state.nitroOn ? 0.14 : 0), 2.2, dt);
     const k = sk(), F = _camF.set(0, 0, 1).applyQuaternion(ss.camQ), U = _camU.set(0, 1, 0).applyQuaternion(ss.camQ);
-    const off = F.clone().multiplyScalar(-5.2 * k * (1 + ss.camPull)).addScaledVector(U, 1.5 * k);
-    _cP.copy(ctx.ship.position).add(off);
+    _orbOff.copy(F).multiplyScalar(-5.2 * k * (1 + ss.camPull)).addScaledVector(U, 1.5 * k);
+    _cP.copy(ctx.ship.position).add(_orbOff);
     _cT.copy(ctx.ship.position).addScaledVector(F, 6 * k).addScaledVector(U, -1.3 * k);   // olha um pouco para baixo, para ver o buraco negro
     _cUp.copy(U);
   }
-  // órbita: a câmera sobe suavemente e olha o buraco negro de cima; ao sair, volta pelo mesmo caminho
+  // órbita: a câmera sobe suavemente e olha de cima; com modo orbital ativo, analógico esquerdo move a câmera holisticamente
   let topE = 0;
   if (state.mode === 'playing' || state.mode === 'paused') {
     const u0 = ss.topU || 0;
     if (state.mode === 'playing') ss.topU = clamp(u0 + (ss.orbit ? dt : -dt) / 1.4, 0, 1);
     if (ss.topU > 0) {
-      // câmera logo acima da nave, acompanhando-a; o topo da tela é o rumo do voo
       if (u0 === 0) ctx.topUp.copy(ss.head); else ctx.topUp.lerp(ss.head, 1 - Math.exp(-5 * dt));
       ctx.topN.copy(ctx.ship.position).normalize();
       ctx.topUp.addScaledVector(ctx.topN, -ctx.topUp.dot(ctx.topN)).normalize();
       topE = ss.topU * ss.topU * (3 - 2 * ss.topU);
-      _cP.lerp(ctx._topN.copy(ctx.ship.position).addScaledVector(ctx.topN, 9 * sk()), topE);
-      _cT.lerp(ctx.ship.position, topE);
-      _cUp.lerp(ctx.topUp, topE).normalize();
+      if (playing && ss.orbit) {
+        const orbAx = clamp(ctx.look.x + ctx.pad.rx + (ctx.input.right ? 1 : 0) - (ctx.input.left ? 1 : 0), -1, 1);
+        const orbAy = clamp(ctx.look.y + ctx.pad.ry + (ctx.input.pup ? 1 : 0) - (ctx.input.pdown ? 1 : 0), -1, 1);
+        if (Math.abs(orbAx) > 0.04) ss.orbCamAz = (ss.orbCamAz + orbAx * 2.1 * dt) % (Math.PI * 2);
+        if (Math.abs(orbAy) > 0.04) ss.orbCamEl = clamp(ss.orbCamEl + orbAy * 1.45 * dt, -0.78, 1.38);
+      }
+      if (Math.abs(ss.orbCamAz) > 1e-4 || Math.abs(ss.orbCamEl - 0.48) > 1e-4) {
+        // Pivô holístico: nave (ou ponto médio suave com alvo travado)
+        _orbPiv.copy(ctx.ship.position);
+        if (ss.lockT && tgtAlive(ss.lockT)) {
+          _orbPiv.lerp(tgtObj(ss.lockT).position, 0.32);
+        }
+        _orbU.copy(ctx.topN);
+        _orbF.copy(ctx.topUp);
+        _orbR.crossVectors(_orbF, _orbU).normalize();
+        const dist = 9.5 * sk();
+        const cEl = Math.cos(ss.orbCamEl), sEl = Math.sin(ss.orbCamEl);
+        const cAz = Math.cos(ss.orbCamAz), sAz = Math.sin(ss.orbCamAz);
+        _orbOff.set(0, 0, 0)
+          .addScaledVector(_orbR, cEl * sAz * dist)
+          .addScaledVector(_orbF, -cEl * cAz * dist)
+          .addScaledVector(_orbU, sEl * dist);
+        _cP.lerp(ctx._topN.copy(_orbPiv).add(_orbOff), topE);
+        _cT.lerp(_orbPiv, topE);
+        _cUp.lerp(ss.orbCamEl > 1.22 ? _orbF : _orbU, topE).normalize();
+      } else {
+        _cP.lerp(ctx._topN.copy(ctx.ship.position).addScaledVector(ctx.topN, 9 * sk()), topE);
+        _cT.lerp(ctx.ship.position, topE);
+        _cUp.lerp(ctx.topUp, topE).normalize();
+      }
     }
-  }
-  camPos.copy(_cP); camTarget.copy(_cT);
-  if (state.mode === 'victory') {
-    // no mergulho a câmera gira suavemente para o buraco negro: ele fica no centro da tela e a nave cai
-    // na direção dele (a virada acontece no primeiro ~0,9 s do mergulho)
-    const kc = clamp(diveP / 0.15, 0, 1);
-    const ks = kc * kc * (3 - 2 * kc);
-    camTarget.multiplyScalar(1 - ks);
-    _cUp.lerp(ss.dir, ks).normalize();
   }
   // a câmera sobe aproximando-se da nave: encolhe a nave na mesma proporção para o tamanho aparente não mudar
   const shipD = Math.sqrt(view.restR * view.restR + 1 - 2 * view.restR * Math.cos(state.camPsi));
   const shipS = SHIP_SCALE * view.obj * (shipD / view.camD) * wscale();
+  let drawS = shipS * objSizeF(ctx.ship.position) * shipDiffSzMul;
   if (state.mode === 'victory') {
     // mergulho: a nave encolhe até virar 1 pixel exatamente ao cruzar o horizonte (a casca do buraco negro)
     // e, de lá até o centro, fica com esse único pixel caindo
@@ -2020,11 +2375,59 @@ function update(dt) {
       ctx.shipPxEl.style.display = 'none';
     }
   } else {
-    const fs = shipS * objSizeF(ctx.ship.position);
-    ctx.ship.scale.setScalar(fs); ctx.ship.userData.drawS = fs;
+    ctx.ship.scale.setScalar(drawS); ctx.ship.userData.drawS = drawS;
     ctx.shipPxEl.style.display = 'none';
   }
-  ctx.bossShip.scale.setScalar(shipS * objSizeF(ctx.bossShip.position));
+  ctx.bossShip.scale.setScalar(shipS * objSizeF(ctx.bossShip.position) * bossDiffSzMul);
+  // v17: micro balanço de inércia/recuo e câmeras em primeira pessoa (1 = Cabine, 2 = Bico / HUD limpa)
+  {
+    const safeDt = Math.max(0.001, dt);
+    const accel = (ss.vel - _fpPrevVel) / safeDt;
+    _fpPrevVel = ss.vel;
+    const isFiring = playing && (state.fireCD > 0.04 || !!(ctx.input.fire || ctx.input.burst || ctx.input.pointerFire || ctx.pad.fire));
+    const swayXT = clamp(-(ss.w.y * 0.6 + ss.w.z * 0.25), -1, 1);
+    const swayYT = clamp(ss.w.x * 0.55 - accel * 0.45, -1, 1);
+    const rollT = clamp(-ss.w.y * 0.08 - ss.w.z * 0.05, -0.14, 0.14);
+    const recoilT = clamp((state.nitroOn ? 0.35 : 0) + (isFiring ? 0.18 : 0) + state.hurt * 0.55 + state.shake * 0.25, 0, 1);
+    _fpSwayX = damp(_fpSwayX, swayXT, 8.5, dt);
+    _fpSwayY = damp(_fpSwayY, swayYT, 8.5, dt);
+    _fpRoll = damp(_fpRoll, rollT, 8.0, dt);
+    _fpRecoilZ = damp(_fpRecoilZ, recoilT, 14.0, dt);
+    const fpActive = (state.mode === 'playing' || state.mode === 'paused') && state.camView > 0 && (ss.topU || 0) < 0.05;
+    if (fpActive) {
+      const F = _camF.set(0, 0, 1).applyQuaternion(ss.q);
+      const U = _camU.set(0, 1, 0).applyQuaternion(ss.q);
+      const Rgt = _orbR.crossVectors(F, U).normalize();
+      if (state.camView === 1) {
+        _cP.copy(ctx.ship.position)
+          .addScaledVector(F, (0.42 - _fpRecoilZ * 0.12) * drawS)
+          .addScaledVector(U, (0.58 + _fpSwayY * 0.08) * drawS)
+          .addScaledVector(Rgt, _fpSwayX * 0.09 * drawS);
+        _cT.copy(_cP).addScaledVector(F, 20);
+        _shakeQ.setFromAxisAngle(F, _fpRoll);
+        _cUp.copy(U).applyQuaternion(_shakeQ);
+      } else {
+        _cP.copy(ctx.ship.position)
+          .addScaledVector(F, (2.05 - _fpRecoilZ * 0.06) * drawS)
+          .addScaledVector(U, 0.12 * drawS);
+        _cT.copy(_cP).addScaledVector(F, 20);
+        _shakeQ.setFromAxisAngle(F, _fpRoll * 0.4);
+        _cUp.copy(U).applyQuaternion(_shakeQ);
+      }
+      ctx.ship.visible = false;
+    } else if (state.mode !== 'victory') {
+      ctx.ship.visible = true;
+    }
+  }
+  camPos.copy(_cP); camTarget.copy(_cT);
+  if (state.mode === 'victory') {
+    // no mergulho a câmera gira suavemente para o buraco negro: ele fica no centro da tela e a nave cai
+    // na direção dele (a virada acontece no primeiro ~0,9 s do mergulho)
+    const kc = clamp(diveP / 0.15, 0, 1);
+    const ks = kc * kc * (3 - 2 * kc);
+    camTarget.multiplyScalar(1 - ks);
+    _cUp.lerp(ss.dir, ks).normalize();
+  }
   state.shake = Math.max(0, state.shake - dt * VFX_CFG.shake.decay);
   const sh = state.shake * state.shake * VFX_CFG.shake.posAmp;
   const kickDecay = Math.exp(-9.5 * dt);
@@ -2096,24 +2499,10 @@ function update(dt) {
     }
   }
 
-  // ---- sensor do buraco negro: aponta sempre para ele (zero alocações por frame)
+  // ---- indicador legado do buraco negro desativado: v17 desenha chevron em "V" em #hudSym
   {
     const el = _holeArrowEl || (_holeArrowEl = document.getElementById('holeArrow'));
-    const show = !!(el && state.mode === 'playing');
-    if (el) el.style.display = show ? 'block' : 'none';
-    if (show) {
-      ctx.camera.updateMatrixWorld();
-      ctx.bh.getWorldPosition(_arrP);
-      _arrV.copy(_arrP).applyMatrix4(ctx.camera.matrixWorldInverse);
-      _arrN.copy(_arrP).project(ctx.camera);
-      const seen = _arrV.z < 0 && Math.abs(_arrN.x) < 0.9 && Math.abs(_arrN.y) < 0.85;
-      const W = ctx.FRAME_W, H = ctx.FRAME_H, a = Math.atan2(_arrV.y, _arrV.x), r = Math.min(W, H) * 0.42;
-      const x = seen ? (_arrN.x + 1) * W / 2 : W / 2 + Math.cos(a) * r;
-      const y = seen ? (1 - _arrN.y) * H / 2 : H / 2 - Math.sin(a) * r;
-      el.classList.toggle('on', seen);
-      el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
-      el.firstElementChild.style.transform = seen ? 'none' : 'rotate(' + (-a) + 'rad)';
-    }
+    if (el && el.style.display !== 'none') el.style.display = 'none';
   }
 
   // ---- efeitos de tela
@@ -2232,6 +2621,7 @@ function update(dt) {
     bossState,
     clamp,
     computeView,
+    cycleCamView,
     cycleTarget,
     damp,
     dustContactR,
@@ -2286,12 +2676,7 @@ function update(dt) {
     e.preventDefault();
     state.cam.pos.addScaledVector(ctx.camera.getWorldDirection(new T.Vector3()), -e.deltaY * 0.02);
   }, { passive: false });
-  document.getElementById('sensorBtn').addEventListener('click', (e) => {
-    state.sensors = state.sensors === false;
-    e.currentTarget.classList.toggle('off', !state.sensors);
-    e.currentTarget.blur();
-    toast('SENSORES', state.sensors ? 'VISÍVEIS' : 'OCULTOS');
-  });
+  state.sensors = true;
   document.body.classList.toggle('padoff', !ctx.isTouch);
   ctx.resize();
 
@@ -2299,7 +2684,7 @@ function update(dt) {
 {
   const box = document.getElementById('pauseOpts');
   try { localStorage.removeItem('orbita_formato'); } catch (e) {}
-  ['tiltBtn', 'invBtn', 'padBtn', 'sensorBtn'].forEach((id) => { const el = document.getElementById(id); if (el) box.appendChild(el); });
+  ['tiltBtn', 'invBtn', 'padBtn'].forEach((id) => { const el = document.getElementById(id); if (el) box.appendChild(el); });
   const fsBtn = document.getElementById('fsBtn');
   const fsAtivo = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
   let fsResizeTimer = 0;
@@ -2485,8 +2870,8 @@ function tryAutoFullscreen() {
   } catch (err) { /* navegador bloqueou ou não suporta */ }
 }
 
-/* ---------- botões e feedback audiovisual de UI (v16) ---------- */
-const UI_BTN_SEL = '.btn, #pauseOpts > button, #utils button, #devPanel button';
+/* ---------- botões e feedback audiovisual de UI (v17) ---------- */
+const UI_BTN_SEL = '.btn, #pauseOpts > button, #utils button, #devPanel button, #tutorialBar button';
 const _uiFlashTimers = new WeakMap();
 function triggerUiFx(el, kind) {
   const k = kind || 'click';
@@ -2535,6 +2920,20 @@ document.addEventListener('click', (e) => {
 }, { capture: true });
 
 $('startBtn').addEventListener('click', () => { tryAutoFullscreen(); startGameFaded(); });
+{ const tb = document.getElementById('tutorialBtn'); if (tb) tb.addEventListener('click', () => { tryAutoFullscreen(); startTutorialFaded(); }); }
+{ const tt = document.getElementById('tutTakeoverBtn'); if (tt) tt.addEventListener('click', () => { exitTutorialTakeover(); tt.blur(); }); }
+{ const tm = document.getElementById('tutMenuBtn'); if (tm) tm.addEventListener('click', () => { returnToMenu(); tm.blur(); }); }
+{ const cb = document.getElementById('camBtn'); if (cb) cb.addEventListener('click', () => { cycleCamView(); cb.blur(); }); }
+{
+  const b3 = document.getElementById('btn3Btn');
+  if (b3) b3.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    Sound.init();
+    triggerUiFx(b3, 'click');
+    cycleCamView();
+  }, { passive: false });
+}
 function openInfo(open) {
   const ie = document.getElementById('info');
   ie.classList.toggle('hidden', !open);
@@ -2575,11 +2974,14 @@ window.__HORIZONTE__ = {
   state, shipState, asteroids: ctx.asteroids, input: ctx.input, bullets: ctx.bullets, ship: ctx.ship, camera: ctx.camera, startGame, setMode,
   spawnAsteroid: ctx.spawnAsteroid, addScore, addShake, triggerHitstop, panFromWorld, spatialFromWorld, AUDIO_CFG, HUD_CFG, getHudSymbology: () => _hudSymState, drawAim, triggerUiFx, Sound, useBomb: ctx.useBomb, damageShip: ctx.damageShip, fireBullet: ctx.fireBullet, fireMissile: ctx.fireMissile, missiles: ctx.missiles, toggleNitro: ctx.toggleNitro,
   emitParticle: ctx.emitParticle, emitVacuumDust: ctx.emitVacuumDust, spawnGrains: ctx.spawnGrains,
-  spawnThermalFlash: ctx.spawnThermalFlash, spawnShockwave: ctx.spawnShockwave, getVfxCounts: ctx.getVfxCounts, removeAsteroid: ctx.removeAsteroid,
+  spawnThermalFlash: ctx.spawnThermalFlash, spawnShockwave: ctx.spawnShockwave, spawnRockCollisionVfx: ctx.spawnRockCollisionVfx, getVfxCounts: ctx.getVfxCounts, removeAsteroid: ctx.removeAsteroid,
   get qScale() { return ctx.qScale; }, set qScale(v) { ctx.qScale = v; ctx.resize(); },
   get shipPos() { return ctx.ship.position.clone(); },
   get bulletCount() { return ctx.bullets.filter((b) => b.alive).length; },
-  findTarget, unbind: ctx.unbind, grains: ctx.grains, toggleOrbit, toggleLock, lockCandidate, cycleTarget, pad: ctx.pad, pollPad: ctx.pollPad,
+  findTarget, unbind: ctx.unbind, grains: ctx.grains, toggleOrbit, toggleLock, toggleChase, lockCandidate, cycleTarget, pad: ctx.pad, pollPad: ctx.pollPad,
+  cycleCamView, startTutorialFaded, exitTutorialTakeover, returnToMenu,
+  getDiffDustCount: ctx.getDiffDustCount, diffShellMesh: ctx.diffShellMesh, DIFF_SHELL_CFG,
+  getOffscreenNear3: () => _offAst3,
   get particleCount() { return ctx.getParticleCount(); },
   get grainCount() { return ctx.getGrainCount(); },
   getPerfStats() {

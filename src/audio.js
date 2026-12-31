@@ -45,7 +45,10 @@ export const Sound = (function () {
     thruster: { gain: -3.0, gj: 0.8, pj: 1.0, minGap: 0.5, cat: 'thruster' },
     hull: { gain: -7.0, gj: 0.8, pj: 0.5, minGap: 0.15, cat: 'hull' },
   };
-  const bufs = { laser: null, emp: null, thruster: null, hull: null };
+  const bufs = {
+    laser: null, emp: null, thruster: null, hull: null,
+    ui_hover: null, ui_click: null, ui_cancel: null, ui_start: null,
+  };
   const lastAt = { laser: -9, emp: -9, thruster: -9, hull: -9 };
   const lastSynthAt = {
     impact: -9, rockCollide: -9, boom: -9, seismic: -9, missile: -9,
@@ -574,33 +577,41 @@ export const Sound = (function () {
     const extras = [];
     const pj = pitchMul((Math.random() * 2 - 1) * 2.2);
 
-    // Camada 1: transiente tátil imediato (clickBuf filtrado pelo vácuo)
+    // Camada 1: transiente tátil imediato (colisão rocha-rocha usa bandpass mais seco e grave)
     const cSrc = ctx.createBufferSource();
     cSrc.buffer = clickBuf;
-    cSrc.playbackRate.value = pj * (opts.rockCollide ? 0.85 : 1.0);
+    const massPitch = opts.rockCollide ? clamp(1 / Math.pow(prof.mass, 0.14), 0.72, 1.12) : 1.0;
+    cSrc.playbackRate.value = pj * massPitch * (opts.rockCollide ? 0.76 : 1.0);
     const cFilt = ctx.createBiquadFilter();
-    cFilt.type = 'lowpass';
-    cFilt.frequency.value = Math.max(180, prof.cutoffHz);
-    cFilt.Q.value = 0.9;
+    if (opts.rockCollide) {
+      cFilt.type = 'bandpass';
+      cFilt.frequency.value = Math.min(prof.cutoffHz, clamp(860 * massPitch, 650, 1150));
+      cFilt.Q.value = 1.65;
+    } else {
+      cFilt.type = 'lowpass';
+      cFilt.frequency.value = Math.max(180, prof.cutoffHz);
+      cFilt.Q.value = 0.9;
+    }
     const cGain = ctx.createGain();
-    cGain.gain.value = Math.max(0.0002, (opts.rockCollide ? 0.16 : 0.22) * prof.speedF * prof.distGain);
+    cGain.gain.value = Math.max(0.0002, (opts.rockCollide ? 0.20 : 0.22) * prof.speedF * prof.distGain);
     cSrc.connect(cFilt).connect(cGain);
     const cPan = connectOut(cGain, opts.pan, dest);
     sources.push(cSrc); gains.push(cGain); extras.push(cFilt);
     if (cPan) extras.push(cPan);
     cSrc.start(now);
 
-    // Camada 2: corpo grave escalado pela massa (m ∝ r³) e reforçado por condução no casco
+    // Camada 2: corpo grave escalado pela massa (mais curto e seco em batidas rocha-rocha)
     const tBody = now + prof.bodyDelay;
-    const bodyDur = Math.max(0.045, (0.11 + 0.08 * clamp(prof.mass, 0.3, 3.0)) * prof.durScale);
+    const bodyBase = (0.11 + 0.08 * clamp(prof.mass, 0.3, 3.0)) * (opts.rockCollide ? 0.55 : 1.0);
+    const bodyDur = Math.max(0.04, bodyBase * prof.durScale);
     const bOsc = ctx.createOscillator();
-    bOsc.type = 'triangle';
-    bOsc.frequency.setValueAtTime(Math.max(24, prof.bodyFreq0 * pitchMul((Math.random() * 2 - 1) * 1.4)), tBody);
-    bOsc.frequency.exponentialRampToValueAtTime(Math.max(20, prof.bodyFreq1), tBody + bodyDur);
+    bOsc.type = opts.rockCollide ? 'sine' : 'triangle';
+    bOsc.frequency.setValueAtTime(Math.max(24, prof.bodyFreq0 * (opts.rockCollide ? 0.88 : 1.0) * pitchMul((Math.random() * 2 - 1) * 1.4)), tBody);
+    bOsc.frequency.exponentialRampToValueAtTime(Math.max(20, prof.bodyFreq1 * (opts.rockCollide ? 0.82 : 1.0)), tBody + bodyDur);
     const bGain = ctx.createGain();
-    const bVol = Math.max(0.0002, (0.10 + 0.18 * prof.hullConduct) * prof.speedF * prof.distGain * (opts.rockCollide ? 0.85 : 1.0));
+    const bVol = Math.max(0.0002, (0.10 + 0.18 * prof.hullConduct) * prof.speedF * prof.distGain * (opts.rockCollide ? 0.78 : 1.0));
     bGain.gain.setValueAtTime(0.0001, tBody);
-    bGain.gain.exponentialRampToValueAtTime(bVol, tBody + Math.min(0.010, bodyDur * 0.25));
+    bGain.gain.exponentialRampToValueAtTime(bVol, tBody + Math.min(0.008, bodyDur * 0.24));
     bGain.gain.exponentialRampToValueAtTime(0.0001, tBody + bodyDur);
     bOsc.connect(bGain);
     const bPan = connectOut(bGain, opts.pan, dest);
@@ -609,18 +620,27 @@ export const Sound = (function () {
     bOsc.start(tBody);
     bOsc.stop(tBody + bodyDur + 0.03);
 
-    // Camada 3: chiado/estilhaço mineral em asteroides "rubble pile" ou impactos próximos ao casco
-    if ((opts.rubble || prof.hullConduct > 0.38) && noiseBuf) {
-      const nDur = Math.max(0.05, 0.14 * prof.durScale);
+    // Camada 3: cascalho/atrito seco (rockCollide) ou chiado de impacto de energia
+    if ((opts.rockCollide || opts.rubble || prof.hullConduct > 0.38) && noiseBuf) {
+      const nDur = opts.rockCollide
+        ? Math.max(0.055, Math.min(0.095, 0.085 * prof.durScale))
+        : Math.max(0.05, 0.14 * prof.durScale);
       const nSrc = ctx.createBufferSource();
       nSrc.buffer = noiseBuf;
       nSrc.loop = true;
       const nFilt = ctx.createBiquadFilter();
-      nFilt.type = 'lowpass';
-      nFilt.frequency.setValueAtTime(Math.max(180, prof.cutoffHz * 0.95), tBody);
-      nFilt.frequency.exponentialRampToValueAtTime(Math.max(90, prof.cutoffHz * 0.25), tBody + nDur);
+      if (opts.rockCollide) {
+        nFilt.type = 'bandpass';
+        nFilt.frequency.setValueAtTime(Math.min(prof.cutoffHz, clamp(760 * massPitch, 420, 880)), tBody);
+        nFilt.frequency.exponentialRampToValueAtTime(Math.max(160, Math.min(prof.cutoffHz, 340)), tBody + nDur);
+        nFilt.Q.value = 1.35;
+      } else {
+        nFilt.type = 'lowpass';
+        nFilt.frequency.setValueAtTime(Math.max(180, prof.cutoffHz * 0.95), tBody);
+        nFilt.frequency.exponentialRampToValueAtTime(Math.max(90, prof.cutoffHz * 0.25), tBody + nDur);
+      }
       const nGain = ctx.createGain();
-      const nVol = Math.max(0.0002, (opts.rubble ? 0.14 : 0.10) * prof.distGain * prof.speedF);
+      const nVol = Math.max(0.0002, (opts.rockCollide ? 0.13 : (opts.rubble ? 0.14 : 0.10)) * prof.distGain * prof.speedF);
       nGain.gain.setValueAtTime(nVol, tBody);
       nGain.gain.exponentialRampToValueAtTime(0.0001, tBody + nDur);
       nSrc.connect(nFilt).connect(nGain);
@@ -875,15 +895,32 @@ export const Sound = (function () {
     o.stop(now + dur + 0.03);
   }
 
+  // ---------- v17: áudios reais de UI no cabinBus com fallback procedural da v16 ----------
+  function playUiSample(key, gainLin) {
+    const buf = bufs[key];
+    if (!buf || !ctx || muted) return false;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = gainLin;
+    src.connect(g).connect(getBusNode('cabin'));
+    registerVoice('ui', src, g);
+    src.start(now);
+    return true;
+  }
+
   function uiHover() {
     if (!ctx || muted) return;
     const now = ctx.currentTime;
     if (now - lastSynthAt.uiHover < AUDIO_CFG.cooldowns.uiHover) return;
     lastSynthAt.uiHover = now;
     enforcePolyphony('ui');
-    const sources = [], gains = [], extras = [];
-    uiToneLayer(getBusNode('cabin'), 'sine', 1380, 1880, 0.048, 0.045, 0, sources, gains, extras);
-    registerVoice('ui', sources, gains, extras);
+    if (!playUiSample('ui_hover', 0.32)) {
+      const sources = [], gains = [], extras = [];
+      uiToneLayer(getBusNode('cabin'), 'sine', 1380, 1880, 0.048, 0.045, 0, sources, gains, extras);
+      registerVoice('ui', sources, gains, extras);
+    }
     uiCounts.hover++;
     lastUiSound = 'ui_hover';
   }
@@ -894,23 +931,25 @@ export const Sound = (function () {
     if (now - lastSynthAt.uiClick < AUDIO_CFG.cooldowns.uiClick) return;
     lastSynthAt.uiClick = now;
     enforcePolyphony('ui');
-    const dest = getBusNode('cabin');
-    const sources = [], gains = [], extras = [];
-    uiToneLayer(dest, 'triangle', 980, 1480, 0.075, 0.095, 0, sources, gains, extras);
-    uiToneLayer(dest, 'sine', 1960, 2340, 0.075, 0.055, 0.022, sources, gains, extras);
-    if (clickBuf) {
-      const s = ctx.createBufferSource();
-      s.buffer = clickBuf;
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = 1600;
-      const g = ctx.createGain();
-      g.gain.value = 0.06;
-      s.connect(hp).connect(g).connect(dest);
-      sources.push(s); gains.push(g); extras.push(hp);
-      s.start(now);
+    if (!playUiSample('ui_click', 0.56)) {
+      const dest = getBusNode('cabin');
+      const sources = [], gains = [], extras = [];
+      uiToneLayer(dest, 'triangle', 980, 1480, 0.075, 0.095, 0, sources, gains, extras);
+      uiToneLayer(dest, 'sine', 1960, 2340, 0.075, 0.055, 0.022, sources, gains, extras);
+      if (clickBuf) {
+        const s = ctx.createBufferSource();
+        s.buffer = clickBuf;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 1600;
+        const g = ctx.createGain();
+        g.gain.value = 0.06;
+        s.connect(hp).connect(g).connect(dest);
+        sources.push(s); gains.push(g); extras.push(hp);
+        s.start(now);
+      }
+      registerVoice('ui', sources, gains, extras);
     }
-    registerVoice('ui', sources, gains, extras);
     uiCounts.click++;
     lastUiSound = 'ui_click';
   }
@@ -921,11 +960,13 @@ export const Sound = (function () {
     if (now - lastSynthAt.uiCancel < AUDIO_CFG.cooldowns.uiCancel) return;
     lastSynthAt.uiCancel = now;
     enforcePolyphony('ui');
-    const dest = getBusNode('cabin');
-    const sources = [], gains = [], extras = [];
-    uiToneLayer(dest, 'triangle', 420, 190, 0.115, 0.10, 0, sources, gains, extras);
-    uiToneLayer(dest, 'sine', 210, 115, 0.125, 0.065, 0, sources, gains, extras);
-    registerVoice('ui', sources, gains, extras);
+    if (!playUiSample('ui_cancel', 0.54)) {
+      const dest = getBusNode('cabin');
+      const sources = [], gains = [], extras = [];
+      uiToneLayer(dest, 'triangle', 420, 190, 0.115, 0.10, 0, sources, gains, extras);
+      uiToneLayer(dest, 'sine', 210, 115, 0.125, 0.065, 0, sources, gains, extras);
+      registerVoice('ui', sources, gains, extras);
+    }
     uiCounts.cancel++;
     lastUiSound = 'ui_cancel';
   }
@@ -936,14 +977,16 @@ export const Sound = (function () {
     if (now - lastSynthAt.uiStart < AUDIO_CFG.cooldowns.uiStart) return;
     lastSynthAt.uiStart = now;
     enforcePolyphony('ui');
-    const dest = getBusNode('cabin');
-    const sources = [], gains = [], extras = [];
-    // Acorde/sweep ascendente futurista de decolagem (~420ms) + subgrave leve
-    uiToneLayer(dest, 'triangle', 220, 440, 0.38, 0.11, 0, sources, gains, extras);
-    uiToneLayer(dest, 'sine', 330, 660, 0.36, 0.085, 0.03, sources, gains, extras);
-    uiToneLayer(dest, 'sine', 440, 880, 0.34, 0.065, 0.07, sources, gains, extras);
-    uiToneLayer(dest, 'sine', 92, 62, 0.42, 0.14, 0, sources, gains, extras);
-    registerVoice('ui', sources, gains, extras);
+    if (!playUiSample('ui_start', 0.68)) {
+      const dest = getBusNode('cabin');
+      const sources = [], gains = [], extras = [];
+      // Acorde/sweep ascendente futurista de decolagem (~420ms) + subgrave leve
+      uiToneLayer(dest, 'triangle', 220, 440, 0.38, 0.11, 0, sources, gains, extras);
+      uiToneLayer(dest, 'sine', 330, 660, 0.36, 0.085, 0.03, sources, gains, extras);
+      uiToneLayer(dest, 'sine', 440, 880, 0.34, 0.065, 0.07, sources, gains, extras);
+      uiToneLayer(dest, 'sine', 92, 62, 0.42, 0.14, 0, sources, gains, extras);
+      registerVoice('ui', sources, gains, extras);
+    }
     uiCounts.start++;
     lastUiSound = 'ui_start';
   }
@@ -994,6 +1037,12 @@ export const Sound = (function () {
         lastAcoustic,
         lastUiSound,
         uiCounts: { hover: uiCounts.hover, click: uiCounts.click, cancel: uiCounts.cancel, start: uiCounts.start },
+        uiBuffersLoaded: {
+          hover: !!bufs.ui_hover,
+          click: !!bufs.ui_click,
+          cancel: !!bufs.ui_cancel,
+          start: !!bufs.ui_start,
+        },
       };
     },
     // Alertas internos / cabine / rádio (sempre nítidos, imunes ao ducking externo)

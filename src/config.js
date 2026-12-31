@@ -35,7 +35,7 @@ export const GRAIN_MAX = 300;
 
 // Asteroides, cascas e poeira
 export const AST_MAX = 260;
-export const DUST_MAX = 190;         // poeira: objeto de cena, sem dano, com limite próprio (sobra espaço p/ a das bordas)
+export const DUST_MAX = 260;         // poeira: objeto de cena, sem dano, com limite próprio (comporta também a casca expansiva v17)
 export const AST_SHELLS = [1];               // só a casca da nave no meio
 export const LIMIT_OUT = 13;                 // casca-limite externa (× o raio da casca da nave): gera e destrói o que a toca
 export const DUST_SIZE = 0.034;              // raio (na casca) do "tamanho de poeira": o tamanho de um objeto nos limites
@@ -144,6 +144,24 @@ export const AUDIO_PATHS = {
   emp: './assets/audio/emp.mp3',
   thruster: './assets/audio/thruster.mp3',
   hull: './assets/audio/hull.mp3',
+  ui_hover: './assets/audio/ui_hover.mp3',
+  ui_click: './assets/audio/ui_click.mp3',
+  ui_cancel: './assets/audio/ui_cancel.mp3',
+  ui_start: './assets/audio/ui_start.mp3',
+};
+
+// Casca de dificuldade expansiva (v17): cresce até a última casca em 60 minutos
+// e encolhe/acelera qualquer objeto que a atravesse, com poeira orbital autorreposta.
+export const DIFF_SHELL_CFG = {
+  startShell: 1.0,
+  endShell: LIMIT_OUT,
+  shrinkFactor: 0.68,
+  speedBoost: 1.48,
+  dustTargetHigh: 96,
+  dustTargetLow: 44,
+  dustBandHalf: 0.14,
+  dustDisperseDist: 0.42,
+  replenishRate: 18,
 };
 
 // Configuração do medidor discreto de FPS / frame-time (visível no modo INFO)

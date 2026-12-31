@@ -36,7 +36,11 @@ window.addEventListener('keydown', (e) => {
     Sound.init(); Sound.ui_cancel(); setCfg(false); helpPanel.classList.remove('on'); return;
   }
   if (e.code === 'KeyP' || e.code === 'Escape') ctx.togglePause();
-  if (e.code === 'KeyC' && !e.repeat && document.body.classList.contains('dev')) ctx.toggleCamMode();
+  if (e.code === 'KeyV' && !e.repeat && ctx.cycleCamView) ctx.cycleCamView();
+  if (e.code === 'KeyC' && !e.repeat) {
+    if (document.body.classList.contains('dev')) ctx.toggleCamMode();
+    else if (ctx.cycleCamView) ctx.cycleCamView();
+  }
   if (e.code === 'KeyR' && ctx.state.mode === 'over') ctx.startGameFaded();
   if (e.code === 'KeyM') ctx.toggleMute();
   if (e.code === 'KeyB' && !e.repeat) ctx.useBomb();
@@ -82,12 +86,13 @@ const fireBtn = document.getElementById('fireBtn');
 const nitroBtn = document.getElementById('nitroBtn');
 const orbBtn = document.getElementById('orbBtn');
 const lockBtn = document.getElementById('lockBtn');
+const btn3Btn = document.getElementById('btn3Btn');
 const btn4Btn = document.getElementById('btn4Btn');
 const infoOverlayEl = document.getElementById('info');
 // Estado visual cacheado para atualizar classes apenas quando mudarem (zero churn no DOM)
 const _vis = {
   apFire: false, apNitro: false, apBomb: false, apMissile: false, apLock: false, apChase: false, apKnob: false,
-  actFire: false, actNitro: false, actBomb: false, actMissile: false, actLock: false, actOrb: false, actChase: false,
+  actFire: false, actNitro: false, actBomb: false, actMissile: false, actLock: false, actOrb: false, actChase: false, actCam: false,
   actStick: false, actCross: false,
   padStickMoved: false, padStickX: 999, padStickY: 999,
 };
@@ -521,6 +526,7 @@ function clearPadActiveVisuals() {
   setCls(missileBtn, 'is-active', 'actMissile', false);
   setCls(lockBtn, 'is-active', 'actLock', false);
   setCls(orbBtn, 'is-active', 'actOrb', false);
+  setCls(btn3Btn, 'is-active', 'actCam', false);
   setCls(btn4Btn, 'is-active', 'actChase', false);
   setCls(stick, 'is-active', 'actStick', false);
   setCls(crossEl, 'is-active', 'actCross', false);
@@ -566,6 +572,7 @@ function collectPadUiButtons(mode, infoOpen) {
     pushVisibleBtn('infoBack');
   } else if (mode === 'menu') {
     pushVisibleBtn('startBtn');
+    pushVisibleBtn('tutorialBtn');
     pushVisibleBtn('infoBtn');
   } else if (mode === 'over') {
     pushVisibleBtn('againBtn');
@@ -653,7 +660,7 @@ function pollPad() {
   const dDown = readBtn(g, 13) > 0.5 ? 1 : 0;
   const dLeft = readBtn(g, 14) > 0.5 ? 1 : 0;
   const dRight = readBtn(g, 15) > 0.5 ? 1 : 0;
-  pad.ax = ctx.clamp(_rs.x + (dRight - dLeft), -1, 1);
+  pad.ax = ctx.clamp(_rs.x, -1, 1);
   pad.ay = -_rs.y;
   pad.left = 0;
   pad.right = 0;
@@ -724,11 +731,15 @@ function pollPad() {
     ctx.fireMissile();
   }
 
-  // Modos auxiliares: Órbita (D-pad ↓ ou Select/Back) e Perseguição (D-pad ↑ ou L3)
-  const orbitEdge = (dDown === 1 && !prev[13]) || (bSelect === 1 && !prev[8]);
-  const chaseEdge = (dUp === 1 && !prev[12]) || (bL3 === 1 && !prev[10]);
+  // Modos auxiliares v17: D-pad direita = Órbita, D-pad esquerda = Seguir mais próximo dos 3 em V, D-pad cima / Select = Câmera
+  const orbitEdge = (dRight === 1 && !prev[15]);
+  const chaseEdgeV = (dLeft === 1 && !prev[14]);
+  const chaseEdgeL3 = (bL3 === 1 && !prev[10]);
+  const camEdge = (dUp === 1 && !prev[12]) || (bSelect === 1 && !prev[8]);
   if (orbitEdge && playing && ctx.toggleOrbit) ctx.toggleOrbit();
-  if (chaseEdge && playing && ctx.toggleChase) ctx.toggleChase();
+  if (chaseEdgeV && playing && ctx.toggleChase) ctx.toggleChase(true);
+  else if (chaseEdgeL3 && playing && ctx.toggleChase) ctx.toggleChase(false);
+  if (camEdge && playing && ctx.cycleCamView) ctx.cycleCamView();
 
   // Navegação de UI fora da partida (D-pad / analógico esquerdo com debounce, zero custo em playing)
   if (playing) {
@@ -787,8 +798,9 @@ function pollPad() {
     setCls(bombBtn, 'is-active', 'actBomb', (bLB === 1 || bX === 1) || nowMs < padBombGlowUntil);
     setCls(missileBtn, 'is-active', 'actMissile', bLT === 1 || nowMs < padMissileGlowUntil);
     setCls(lockBtn, 'is-active', 'actLock', bY === 1 || bR3 === 1);
-    setCls(orbBtn, 'is-active', 'actOrb', bSelect === 1 || dDown === 1);
-    setCls(btn4Btn, 'is-active', 'actChase', bL3 === 1 || dUp === 1);
+    setCls(orbBtn, 'is-active', 'actOrb', dRight === 1);
+    setCls(btn3Btn, 'is-active', 'actCam', dUp === 1 || bSelect === 1);
+    setCls(btn4Btn, 'is-active', 'actChase', bL3 === 1 || dLeft === 1);
     const stickActive = pad.rx !== 0 || pad.ry !== 0;
     const crossActive = pad.ax !== 0 || pad.ay !== 0 || pad.up > 0;
     setCls(stick, 'is-active', 'actStick', stickActive);

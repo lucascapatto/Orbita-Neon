@@ -93,19 +93,26 @@
   <button id="padBtn" type="button" title="Mostrar ou ocultar os botões de toque">BOTÕES</button>
   <button id="invBtn" type="button" title="Inverter cima e baixo" aria-pressed="false">⇅ INVERTER</button>
   <button id="nitroBtn">NITRO</button>
-  <button id="btn3Btn" type="button" aria-label="Botão 3 (sem função)">3</button>
-  <button id="btn4Btn" type="button" aria-label="Perseguição">SEGUIR</button>
+  <button id="btn3Btn" type="button" title="Alternar câmera (3ª pessoa / Cabine / Bico)" aria-label="Alternar câmera">CÂM</button>
+  <button id="btn4Btn" type="button" aria-label="Seguir alvo">SEGUIR</button>
   <button id="missileBtn">MÍSSIL</button>
   <button id="bombBtn">BOMBA</button>
   <button id="fireBtn">ATIRAR</button>
 </div>
 <div id="utils">
   <button id="pauseBtn" title="Pausar" aria-label="Pausar">II</button>
-  <button id="sensorBtn" class="off" title="Mostrar ou ocultar sensores" aria-label="Sensores">◎</button>
+  <button id="camBtn" class="aux" type="button" title="Alternar câmera (V)" aria-label="Alternar câmera"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.4-2h4.2l1.4 2h2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.2"/></svg></button>
   <button id="muteBtn" class="aux" title="Som">♪</button>
   <button id="helpBtn" class="aux" title="Ajuda">?</button>
   <button id="cfgBtn" type="button" title="Configurações" aria-label="Configurações" aria-expanded="false"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M10.3 2.5h3.4l.5 2.7 1.7.7 2.3-1.6 2.4 2.4-1.6 2.3.7 1.7 2.8.5v3.4l-2.8.5-.7 1.7 1.6 2.3-2.4 2.4-2.3-1.6-1.7.7-.5 2.9h-3.4l-.5-2.9-1.7-.7-2.3 1.6-2.4-2.4 1.6-2.3-.7-1.7-2.8-.5v-3.4l2.8-.5.7-1.7-1.6-2.3 2.4-2.4 2.3 1.6 1.7-.7z"/></svg></button>
   <button id="devBtn" class="aux" title="Informações e barras" aria-label="Informações">INFO</button>
+</div>
+<div id="tutorialBar" aria-live="polite">
+  <span class="tut-badge">MODO TUTORIAL · PILOTO AUTOMÁTICO</span>
+  <div class="tut-actions">
+    <button id="tutTakeoverBtn" class="btn tut-btn" type="button" data-ui="click">ASSUMIR CONTROLE</button>
+    <button id="tutMenuBtn" class="btn btn-cancel tut-btn" type="button" data-ui="cancel">MENU</button>
+  </div>
 </div>
 <div id="enemyArrow"><i></i></div>
 <div id="holeArrow"><i></i></div>
@@ -129,27 +136,26 @@
 <div id="helpPanel">
   <div class="kb-only">
     <kbd>A</kbd> <kbd>D</kbd> virar &nbsp;·&nbsp; <kbd>W</kbd> <kbd>S</kbd> acelerar / frear<br>
-    <kbd>ESPAÇO</kbd> atirar &nbsp;·&nbsp; <kbd>Q</kbd> míssil &nbsp;·&nbsp; <kbd>B</kbd> bomba<br>
+    <kbd>ESPAÇO</kbd> atirar &nbsp;·&nbsp; <kbd>F</kbd> míssil &nbsp;·&nbsp; <kbd>B</kbd> bomba &nbsp;·&nbsp; <kbd>V</kbd> câmera<br>
     <kbd>SHIFT</kbd> nitro (liga/desliga) &nbsp;·&nbsp; <kbd>P</kbd> pausar &nbsp;·&nbsp; <kbd>M</kbd> som &nbsp;·&nbsp; <kbd>I</kbd> info<br>
     Teste: <kbd>G</kbd> imunidade (as duas naves) &nbsp;·&nbsp; <kbd>K</kbd> limpa os asteroides e para de gerar<br>
     Segurar o tiro esquenta o canhão: em 100% ele superaquece e só volta depois de esfriar.
   </div>
   <div class="touch-only">
-    <b>ANALÓGICO</b> virar e acelerar<br>
-    <b>ATIRAR</b> atira reto para a frente<br>
-    <b>MÍSSIL</b> persegue o alvo marcado<br>
-    <b>BOMBA</b> limpa os asteroides em volta<br>
+    <b>ANALÓGICO</b> virar e acelerar (em Órbita: gira a câmera)<br>
+    <b>ESQUERDA</b> bomba · míssil · câmera · seguir alvo<br>
+    <b>DIREITA</b> atirar · nitro · piloto auto · orbitar<br>
     <b>NITRO</b> um toque liga, outro desliga: aquece conforme usa e superaquece no 0%<br>
-    <b>PAUSA</b> abre os botões de som, ajuda, configurações e INFO<br>
-    <b>CONFIGURAÇÕES</b> (engrenagem): inclinar, inverter, botões, sensores, atmosfera e tela cheia<br>
+    <b>PAUSA</b> abre os botões de câmera, som, ajuda, configurações e INFO<br>
+    <b>CONFIGURAÇÕES</b> (engrenagem): inclinar, inverter, botões, atmosfera e tela cheia<br>
     <b>INFO</b> liga/desliga (começa desligado) os números de diagnóstico e os botões de teste<br>
     Segurar o tiro esquenta o canhão: em 100% superaquece e só volta depois de esfriar.
   </div>
   <div class="pad-help">
     <b>CONTROLE BLUETOOTH</b><br>
-    <b>ANALÓG. ESQ.</b> ↕ subir / descer bico (respeita ⇅ Inverter) &nbsp;·&nbsp; ↔ girar no eixo (roll)<br>
-    <b>ANALÓG. DIR.</b> ↕ acelerar / frear &nbsp;·&nbsp; ↔ leme / guinada (ou D-PAD ← →)<br>
-    <b>D-PAD</b> ↑ perseguir alvo &nbsp;·&nbsp; ↓ circundar órbita<br>
+    <b>ANALÓG. ESQ.</b> ↕ subir / descer bico (respeita ⇅ Inverter) &nbsp;·&nbsp; ↔ girar no eixo (em Órbita: câmera holística)<br>
+    <b>ANALÓG. DIR.</b> ↕ acelerar / frear &nbsp;·&nbsp; ↔ leme / guinada<br>
+    <b>D-PAD</b> → orbitar &nbsp;·&nbsp; ← seguir alvo (V) &nbsp;·&nbsp; ↑ câmera<br>
     <b>RT / A</b> atirar &nbsp;·&nbsp; <b>RB / B</b> nitro &nbsp;·&nbsp; <b>LB / X</b> bomba &nbsp;·&nbsp; <b>LT</b> míssil<br>
     <b>Y</b> trava / ataque automático &nbsp;·&nbsp; <b>R3</b> trocar alvo &nbsp;·&nbsp; <b>START</b> iniciar / pausar
   </div>
@@ -163,6 +169,7 @@
     <p class="sub">ÓRBITA DO BURACO NEGRO</p>
     <div class="menu-actions">
       <button class="btn btn-start" id="startBtn" data-ui="start">Iniciar missão</button>
+      <button class="btn btn-tutorial" id="tutorialBtn" type="button" data-ui="start">Tutorial</button>
       <button class="btn ghost" id="infoBtn" data-ui="click">Como jogar</button>
     </div>
     <div class="best">RECORDE&nbsp;&nbsp;<b id="bestMenu">000000</b></div>

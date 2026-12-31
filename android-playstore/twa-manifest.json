@@ -1,6 +1,6 @@
 {
   "packageId": "com.lucascapatto.orbitaneon",
-  "host": "orbita-neon.cloud.run",
+  "host": "orbitaneon.cloud.run",
   "name": "Órbita Neon",
   "launcherName": "Órbita Neon",
   "display": "fullscreen",
@@ -13,8 +13,8 @@
   "backgroundColor": "#050B1A",
   "enableNotifications": false,
   "startUrl": "/index.html",
-  "iconUrl": "https://orbita-neon.cloud.run/assets/icons/icon-512.png",
-  "maskableIconUrl": "https://orbita-neon.cloud.run/assets/icons/icon-maskable-512.png",
+  "iconUrl": "https://orbitaneon.cloud.run/assets/icons/icon-512.png",
+  "maskableIconUrl": "https://orbitaneon.cloud.run/assets/icons/icon-maskable-512.png",
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "./android.keystore",
@@ -24,7 +24,7 @@
   "appVersionCode": 1,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://orbita-neon.cloud.run/manifest.json",
+  "webManifestUrl": "https://orbitaneon.cloud.run/manifest.json",
   "fallbackType": "customtabs",
   "features": {},
   "alphaDependencies": {
@@ -33,7 +33,7 @@
   "enableSiteSettingsShortcut": false,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://orbita-neon.cloud.run/",
+  "fullScopeUrl": "https://orbitaneon.cloud.run/",
   "minSdkVersion": 24,
   "orientation": "any",
   "fingerprints": [],

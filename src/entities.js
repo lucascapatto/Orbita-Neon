@@ -50,6 +50,7 @@ import {
   BULLET_HIT,
   BULLET_MAX,
   BULLET_REACH,
+  DIFF_SHELL_CFG,
   DUST_MAX,
   GRAIN_MAX,
   INFALL_N,
@@ -119,14 +120,16 @@ const diskMat = new T.ShaderMaterial({
       float cs = cos(d), sn = sin(d);
       vec2 q = mat2(cs, -sn, sn, cs) * dir;
       float sw = fbm(q * 2.6 + vec2(rr * 5.0, uTime * 0.08));
-      float bands = fbm(vec2(rr * 34.0 + sw * 1.6, sw * 1.5));
-      float thin = pow(0.5 + 0.5 * sin(rr * 70.0 + sw * 6.0), 6.0);
-      float amber = smoothstep(0.52, 0.72, fbm(vec2(rr * 17.0 + 7.3, sw)));
+      // v17: densidade radial ampliada em >4x no mesmo shader (sem overdraw extra no mobile)
+      float bands = fbm(vec2(rr * 150.0 + sw * 2.4, sw * 2.0));
+      float thin = pow(0.5 + 0.5 * sin(rr * 290.0 + sw * 9.0), 4.0);
+      float micro = pow(0.5 + 0.5 * sin(rr * 460.0 - sw * 5.0), 5.0) * (1.0 - smoothstep(0.62, 0.96, rr));
+      float amber = smoothstep(0.52, 0.72, fbm(vec2(rr * 68.0 + 7.3, sw)));
       vec3 col = mix(vec3(0.0, 0.16, 0.24), vec3(0.04, 0.72, 0.82), smoothstep(0.3, 0.7, bands));
       col = mix(col, vec3(1.0, 0.62, 0.30), amber * 0.9);
-      col = mix(col, vec3(0.75, 1.0, 1.0), thin * exp(-rr * 2.5));
+      col = mix(col, vec3(0.75, 1.0, 1.0), (thin * 0.8 + micro * 0.65) * exp(-rr * 2.1));
       float knot = exp(-pow((rr - 0.22) / 0.07, 2.0)) * pow(max(0.0, q.x), 40.0);   // ponto quente em órbita
-      float inten = (0.12 + 1.5 * bands * bands + 0.8 * thin) * (0.35 + 0.9 * exp(-rr * 2.2)) * uHeat;
+      float inten = (0.14 + 1.45 * bands * bands + 0.85 * thin + 0.55 * micro) * (0.35 + 0.9 * exp(-rr * 2.2)) * uHeat;
       float edge = smoothstep(0.0, 0.04, rr) * (1.0 - smoothstep(0.55, 1.0, r));
       gl_FragColor = vec4(col * inten + vec3(0.8, 1.0, 1.0) * knot * 1.6, edge);
     }`,
@@ -907,9 +910,9 @@ function fillSpatialOpt(worldPos, massNorm, speed, flags) {
   _sndOpt.intensity = (flags && flags.intensity !== undefined) ? flags.intensity : 1;
   return _sndOpt;
 }
-const _flashColCore = new T.Color(0xeafcff), _flashColCyan = new T.Color(0x4de6ff);
+const _flashColCore = new T.Color(0xeafcff), _flashColCyan = new T.Color(0x4de6ff), _flashWhite = new T.Color(0xffffff);
 
-// 1) Clarão térmico / vaporização de plasma (0.08s–0.14s, sem fogo/fumaça)
+// 1) Clarão térmico / vaporização de plasma localizado na cor real do projétil (0.08s–0.14s)
 const FLASH_MAX = VFX_CFG.impact.flashMaxCount;
 const thermalFlashes = Array.from({ length: FLASH_MAX }, () => {
   const mat = new T.SpriteMaterial({
@@ -924,11 +927,15 @@ const thermalFlashes = Array.from({ length: FLASH_MAX }, () => {
   sp.visible = false;
   sp.renderOrder = 14;
   ctx.scene.add(sp);
-  return { sp, mat, t: 1, life: 0.11, r: 1, intensity: 1 };
+  return {
+    sp, mat, t: 1, life: 0.11, r: 1, intensity: 1,
+    coreCol: new T.Color(0xeafcff),
+    baseCol: new T.Color(0x4de6ff),
+  };
 });
 let flashCursor = 0;
 let activeFlashCount = 0;
-function spawnThermalFlash(pos, radius, intensity) {
+function spawnThermalFlash(pos, radius, intensity, colorHex) {
   let slot = -1;
   for (let i = 0; i < FLASH_MAX; i++) {
     if (thermalFlashes[i].t >= thermalFlashes[i].life) { slot = i; break; }
@@ -938,16 +945,25 @@ function spawnThermalFlash(pos, radius, intensity) {
     flashCursor = (flashCursor + 1) % FLASH_MAX;
   }
   const f = thermalFlashes[slot];
+  const wasInactive = f.t >= f.life;
   const low = ctx.qScale <= VFX_CFG.impact.qScaleLow;
   f.t = 0;
   f.life = ctx.rnd(VFX_CFG.impact.flashMinLife, VFX_CFG.impact.flashMaxLife);
-  f.r = Math.max(0.4, radius) * (low ? 0.85 : 1.0);
+  f.r = Math.max(0.32, radius) * (low ? 0.85 : 1.0);
   f.intensity = (intensity === undefined ? 0.85 : intensity) * (low ? 0.78 : 1.0);
+  if (colorHex !== undefined && colorHex !== null) {
+    f.baseCol.setHex(colorHex);
+    f.coreCol.copy(f.baseCol).lerp(_flashWhite, 0.35);
+  } else {
+    f.baseCol.copy(_flashColCyan);
+    f.coreCol.copy(_flashColCore);
+  }
   f.sp.position.copy(pos);
   f.sp.scale.setScalar(f.r * 1.15);
-  f.mat.color.copy(_flashColCore);
+  f.mat.color.copy(f.coreCol);
   f.mat.opacity = f.intensity;
   f.sp.visible = true;
+  if (wasInactive) activeFlashCount++;
 }
 function updateThermalFlashes(dt) {
   let cnt = 0;
@@ -962,8 +978,8 @@ function updateThermalFlashes(dt) {
     }
     cnt++;
     const ease = 1 - Math.pow(1 - k, 3);
-    f.sp.scale.setScalar(f.r * (1.05 + 1.85 * ease));
-    f.mat.color.lerpColors(_flashColCore, _flashColCyan, Math.min(1, k * 1.35));
+    f.sp.scale.setScalar(f.r * (0.95 + 1.65 * ease));
+    f.mat.color.lerpColors(f.coreCol, f.baseCol, Math.min(1, k * 1.35));
     // Decaimento exponencial curto para não ofuscar nem estourar o bloom
     f.mat.opacity = f.intensity * Math.pow(1 - k, 2.35);
     f.sp.visible = true;
@@ -999,7 +1015,7 @@ const vdList = Array.from({ length: VDUST_MAX }, () => ({
   life: 0, maxLife: 1, size: 1, r: 0.56, g: 0.64, b: 0.74, alpha: 0.25,
 }));
 let vdCount = 0;
-function emitVacuumDust(px, py, pz, vx, vy, vz, life, size, alpha) {
+function emitVacuumDust(px, py, pz, vx, vy, vz, life, size, alpha, cr, cg, cb) {
   if (vdCount >= VDUST_MAX) return;
   const ws = ctx.wscale();
   const d = vdList[vdCount++];
@@ -1008,7 +1024,11 @@ function emitVacuumDust(px, py, pz, vx, vy, vz, life, size, alpha) {
   d.life = life; d.maxLife = life > 1e-4 ? life : 1e-4;
   d.size = size * ws;
   const tint = ctx.rnd(0.90, 1.12);
-  d.r = 0.49 * tint; d.g = 0.58 * tint; d.b = 0.69 * tint;
+  if (cr !== undefined) {
+    d.r = cr * tint; d.g = cg * tint; d.b = cb * tint;
+  } else {
+    d.r = 0.49 * tint; d.g = 0.58 * tint; d.b = 0.69 * tint;
+  }
   d.alpha = alpha === undefined ? 0.24 : alpha;
 }
 function updateVacuumDust(dt) {
@@ -1170,6 +1190,56 @@ function puff(pos, radius, vel, impactDir) {
       ctx.rnd(0.16, 0.30)
     );
   }
+}
+// Efeito exclusivo de colisão rocha-rocha (v17): nuvem curta de poeira mineral seca + lascas no contato
+const _rcNorm = new T.Vector3(), _rcU = new T.Vector3(), _rcV = new T.Vector3(), _rcVel = new T.Vector3();
+function spawnRockCollisionVfx(contactPos, normal, avgVel, closing, minRad, minMassNorm) {
+  const low = ctx.qScale <= VFX_CFG.impact.qScaleLow;
+  const energy = ctx.clamp((closing / 2.2) * Math.pow(ctx.clamp(minMassNorm, 0.15, 4.0), 0.35), 0.35, 2.2);
+  _rcNorm.copy(normal);
+  if (_rcNorm.lengthSq() < 1e-6) _rcNorm.set(0, 1, 0);
+  else _rcNorm.normalize();
+  _rcU.set(Math.abs(_rcNorm.y) > 0.85 ? 1 : 0, Math.abs(_rcNorm.y) > 0.85 ? 0 : 1, 0).cross(_rcNorm).normalize();
+  _rcV.crossVectors(_rcNorm, _rcU).normalize();
+  const dustCnt = Math.max(low ? 4 : 8, Math.min(low ? 10 : 20, Math.round((low ? 5 : 10) * energy)));
+  for (let k = 0; k < dustCnt; k++) {
+    const ang = ctx.rnd(0, TAU);
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const lat = ctx.rnd(0.55, 1.0);
+    const axial = ctx.rnd(-0.35, 0.35);
+    const dx = (_rcU.x * ca + _rcV.x * sa) * lat + _rcNorm.x * axial;
+    const dy = (_rcU.y * ca + _rcV.y * sa) * lat + _rcNorm.y * axial;
+    const dz = (_rcU.z * ca + _rcV.z * sa) * lat + _rcNorm.z * axial;
+    const sp = ctx.rnd(0.9, 3.2) * (0.65 + energy * 0.45);
+    const vx = dx * sp + (avgVel ? avgVel.x * 0.25 : 0);
+    const vy = dy * sp + (avgVel ? avgVel.y * 0.25 : 0);
+    const vz = dz * sp + (avgVel ? avgVel.z * 0.25 : 0);
+    // Tons quentes/acinzentados de basalto seco (sem cor ciano/vermelha de laser)
+    const rCol = ctx.rnd(0.46, 0.54);
+    const gCol = ctx.rnd(0.41, 0.48);
+    const bCol = ctx.rnd(0.36, 0.42);
+    emitVacuumDust(
+      contactPos.x + dx * minRad * 0.12,
+      contactPos.y + dy * minRad * 0.12,
+      contactPos.z + dz * minRad * 0.12,
+      vx, vy, vz,
+      ctx.rnd(0.38, 0.72),
+      ctx.rnd(0.9, 2.0) * (0.55 + Math.min(1.1, minRad * 0.45)),
+      ctx.rnd(0.18, 0.32),
+      rCol, gCol, bCol
+    );
+  }
+  const chipCnt = Math.max(2, Math.min(low ? 5 : 11, Math.round((low ? 3 : 6) * energy)));
+  _rcVel.copy(avgVel || _rcNorm).multiplyScalar(0.35);
+  spawnGrains(contactPos, minRad * 0.9, _rcVel, {
+    count: chipCnt,
+    spread: 1.0,
+    speedMin: 0.9,
+    speedMax: 3.1 * (0.7 + energy * 0.35),
+    sizeMul: 1.25,
+    lifeMin: 4,
+    lifeMax: 9,
+  });
 }
 function updatePuffs(dt) {
   // O antigo sprite marrom de combustão foi substituído por poeira mineral no vácuo
@@ -1438,6 +1508,50 @@ const holeShellWire = new T.LineSegments(
   new T.LineBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0.12, blending: T.AdditiveBlending, depthWrite: false })
 );
 ctx.scene.add(holeShellWire);
+// ---- CASCA DE DIFICULDADE EXPANSIVA (v17): cresce até a última casca em 60 minutos
+// Qualquer objeto que a atravesse diminui de tamanho e aumenta a velocidade.
+const diffShellMat = new T.ShaderMaterial({
+  uniforms: {
+    uColorA: { value: new T.Color(0x00e5ff) },
+    uColorB: { value: new T.Color(0xffb347) },
+    uTime: { value: 0 },
+  },
+  vertexShader:
+    'varying vec3 vN; varying vec3 vV; varying vec3 vL;\n' +
+    'void main(){ vL = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+  fragmentShader:
+    'uniform vec3 uColorA; uniform vec3 uColorB; uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec3 vL;\n' +
+    'void main(){\n' +
+    '  float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.6);\n' +
+    '  float band = 0.5 + 0.5 * sin(vL.y * 14.0 - uTime * 1.4 + sin(vL.x * 8.0 + uTime * 0.6));\n' +
+    '  float pulse = 0.78 + 0.22 * sin(uTime * 1.8);\n' +
+    '  vec3 col = mix(uColorA, uColorB, 0.32 + 0.45 * band);\n' +
+    '  float a = (f * 0.22 + 0.012 * band) * pulse;\n' +
+    '  gl_FragColor = vec4(col * a * 1.35, a);\n' +
+    '}',
+  transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide,
+});
+const diffShellMesh = new T.Mesh(new T.SphereGeometry(1, 48, 28), diffShellMat);
+diffShellMesh.renderOrder = 2;
+diffShellMesh.frustumCulled = false;
+diffShellMesh.scale.setScalar(DIFF_SHELL_CFG.startShell * 7.5);
+ctx.scene.add(diffShellMesh);
+
+function checkDiffCrossing(obj, shellNow, dt) {
+  const ds = ctx.state.diffShell !== undefined ? ctx.state.diffShell : DIFF_SHELL_CFG.startShell;
+  const delta = shellNow - ds;
+  const side = delta > 0.02 ? 1 : (delta < -0.02 ? -1 : 0);
+  if (obj.diffSide === undefined || obj.diffSide === 0) {
+    obj.diffSide = side;
+  } else if (side !== 0 && side !== obj.diffSide) {
+    obj.diffSide = side;
+    obj.diffCrossed = true;
+  }
+  const target = obj.diffCrossed ? 1 : 0;
+  if (obj.diffFx === undefined) obj.diffFx = target;
+  else if (dt > 0) obj.diffFx = ctx.damp(obj.diffFx, target, 4.5, dt);
+  return obj.diffFx;
+}
 // realce das cascas no modo desenvolvedor: muito mais destaque e uma cor para cada casca
 const SHELL_DEV = [
   { wire: shellWire, mesh: shellMesh, col: 0x62e6ff, op: 0.32, seg: [20, 10] },      // casca da nave (camada 1): ciano
@@ -1564,8 +1678,7 @@ for (let i = 0; i < 5; i++) {
         '#include <emissivemap_fragment>\n' +
         'totalEmissiveRadiance *= vAstFx.x;\n' +
         'float _rim = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 2.6);\n' +
-        'totalEmissiveRadiance += vec3(0.22, 0.54, 0.78) * (_rim * 0.24);\n' +
-        'totalEmissiveRadiance += vec3(0.74, 0.95, 1.0) * (vAstFx.y * 1.95);'
+        'totalEmissiveRadiance += vec3(0.22, 0.54, 0.78) * (_rim * 0.24);'
       );
   };
   const instMesh = new T.InstancedMesh(r.geo, instMat, AST_MAX);
@@ -2060,6 +2173,77 @@ const dustInstMesh = new T.InstancedMesh(dustGeo, dustMat, DUST_MAX);
 dustInstMesh.frustumCulled = false;
 dustInstMesh.count = 0;
 ctx.scene.add(dustInstMesh);
+const _diffDirTmp = new T.Vector3();
+function getDiffDustTarget() {
+  const qT = ctx.clamp((ctx.qScale - 0.55) / 0.45, 0, 1);
+  return Math.round(DIFF_SHELL_CFG.dustTargetLow + (DIFF_SHELL_CFG.dustTargetHigh - DIFF_SHELL_CFG.dustTargetLow) * qT);
+}
+function getDiffDustCount() {
+  let n = 0;
+  for (let i = 0; i < dust.length; i++) {
+    if (dust[i].isDiffDust && !dust[i].dispersed) n++;
+  }
+  return n;
+}
+function spawnDiffShellDust(bornOffset) {
+  const ds = ctx.state.diffShell !== undefined ? ctx.state.diffShell : DIFF_SHELL_CFG.startShell;
+  const bandOff = ctx.rnd(-DIFF_SHELL_CFG.dustBandHalf, DIFF_SHELL_CFG.dustBandHalf);
+  const shell = Math.max(ctx.horizonFrac() + 0.08, Math.min(LIMIT_OUT - 0.06, ds + bandOff));
+  // Reaproveita partícula dispersa ou comum mais antiga caso o pool DUST_MAX esteja cheio
+  if (dust.length >= DUST_MAX) {
+    let recycle = -1;
+    for (let i = 0; i < dust.length; i++) {
+      if (dust[i].isDiffDust && dust[i].dispersed) { recycle = i; break; }
+    }
+    if (recycle < 0) {
+      for (let i = 0; i < dust.length; i++) {
+        if (!dust[i].isDiffDust) { recycle = i; break; }
+      }
+    }
+    if (recycle < 0) return null;
+    const Rs = ctx.shellR();
+    const d = dust[recycle];
+    const u = ctx.rnd(-1, 1), a = ctx.rnd(0, TAU), q = Math.sqrt(1 - u * u);
+    d.dir.set(Math.cos(a) * q, u, Math.sin(a) * q);
+    let vt = randomTangent(d.dir);
+    d.velT.copy(vt);
+    d.radius = ctx.rnd(0.042, 0.072) * ctx.view.obj * ctx.wscale();
+    d.shell = shell;
+    d.vr = 0;
+    d.grow = bornOffset ? 1 : 0;
+    d.born = ctx.state.time - (bornOffset || 0);
+    d.w = (Math.random() < 0.5 ? 1 : -1) * ctx.rnd(0.28, 0.62);
+    d.spin = ctx.rnd(-2.4, 2.4);
+    d.isDiffDust = true;
+    d.dispersed = false;
+    d.bandOff = bandOff;
+    d.diffCrossed = false;
+    d.diffFx = 0;
+    d.diffSide = 0;
+    d.mesh.position.copy(d.dir).multiplyScalar(Rs * shell);
+    return d;
+  }
+  const u = ctx.rnd(-1, 1), a = ctx.rnd(0, TAU), q = Math.sqrt(1 - u * u);
+  _diffDirTmp.set(Math.cos(a) * q, u, Math.sin(a) * q);
+  return spawnDust(_diffDirTmp, {
+    shell,
+    vr: 0,
+    radius: ctx.rnd(0.042, 0.072),
+    born: ctx.state.time - (bornOffset || 0),
+    w: (Math.random() < 0.5 ? 1 : -1) * ctx.rnd(0.28, 0.62),
+    isDiffDust: true,
+    bandOff,
+  });
+}
+function populateDiffShellDust() {
+  const target = getDiffDustTarget();
+  let cur = getDiffDustCount();
+  while (cur < target && dust.length < DUST_MAX) {
+    if (!spawnDiffShellDust(1.2)) break;
+    cur++;
+  }
+}
+
 function spawnDust(dirOpt, opts) {
   if (!ORBIT_SPAWN && !dirOpt) return null;
   if (dust.length >= DUST_MAX) return null;
@@ -2075,11 +2259,20 @@ function spawnDust(dirOpt, opts) {
   velT.addScaledVector(dir, -velT.dot(dir));
   if (velT.lengthSq() < 1e-6) velT = randomTangent(dir);
   velT.normalize();
+  const isDiffDust = !!opts.isDiffDust;
   dust.push({
-    mesh, dir, velT, radius, shell, vr: opts.vr || (Math.random() < 0.5 ? -1 : 1) * ctx.rnd(0.09, 0.19), grow: 0,
+    mesh, dir, velT, radius, shell,
+    vr: opts.vr !== undefined ? opts.vr : (isDiffDust ? 0 : (Math.random() < 0.5 ? -1 : 1) * ctx.rnd(0.09, 0.19)),
+    grow: 0,
     born: opts.born !== undefined ? opts.born : ctx.state.time,
     w: opts.w !== undefined ? opts.w : (Math.random() < 0.5 ? 1 : -1) * ctx.rnd(0.10, 0.34),
     axis: new T.Vector3(ctx.rnd(-1, 1), ctx.rnd(-1, 1), ctx.rnd(-1, 1)).normalize(), spin: ctx.rnd(-2.2, 2.2),
+    isDiffDust,
+    dispersed: false,
+    bandOff: opts.bandOff || 0,
+    diffSide: 0,
+    diffCrossed: false,
+    diffFx: 0,
   });
   return dust[dust.length - 1];
 }
@@ -2156,18 +2349,38 @@ function collideDust(Rs) {
         a.velT.addScaledVector(a.dir, -a.velT.dot(a.dir)).normalize();
         b.velT.addScaledVector(b.dir, -b.velT.dot(b.dir)).normalize();
         a.w += 0.02; b.w -= 0.02;                      // giro lateral: espalha o bolo de poeira
+        // Pressão forte dispersa partículas da casca expansiva (acionando reposição automática)
+        if (dv > 0.25) {
+          if (a.isDiffDust && !a.dispersed) { a.dispersed = true; a.vr += (Math.random() < 0.5 ? -1 : 1) * 0.26; }
+          if (b.isDiffDust && !b.dispersed) { b.dispersed = true; b.vr += (Math.random() < 0.5 ? -1 : 1) * 0.26; }
+        }
       }
     }
   }
 }
 
+let diffReplenishAcc = 0;
 function updateDust(dt) {
   const Rs = ctx.shellR();
   const spd = ctx.astRate() * ctx.state.slow * 1.15;
+  const ds = ctx.state.diffShell !== undefined ? ctx.state.diffShell : DIFF_SHELL_CFG.startShell;
+  let activeDiffDust = 0;
   for (let i = dust.length - 1; i >= 0; i--) {
     const d = dust[i];
-    if (d.vr) d.shell += d.vr * dt;                        // poeira nascida dos limites: viaja radialmente
-    const th = d.w * spd * dt * 1.7;
+    if (d.isDiffDust && !d.dispersed) {
+      const targetS = Math.max(ctx.horizonFrac() + 0.08, Math.min(LIMIT_OUT - 0.06, ds + (d.bandOff || 0)));
+      d.shell += (targetS - d.shell) * Math.min(1, dt * 3.5);
+      if (Math.abs(d.shell - ds) > DIFF_SHELL_CFG.dustDisperseDist) {
+        d.dispersed = true;
+      } else {
+        activeDiffDust++;
+      }
+    }
+    const diffFx = d.isDiffDust ? 0 : checkDiffCrossing(d, d.shell, dt);
+    const dSpdMul = 1 + (DIFF_SHELL_CFG.speedBoost - 1) * diffFx;
+    const dSzMul = 1 + (DIFF_SHELL_CFG.shrinkFactor - 1) * diffFx;
+    if (d.vr) d.shell += d.vr * dSpdMul * dt;              // poeira nascida dos limites ou dispersa: viaja radialmente
+    const th = d.w * spd * dSpdMul * dt * 1.7;
     const cs = Math.cos(th), sn = Math.sin(th);
     const nd = _v1.copy(d.dir).multiplyScalar(cs).addScaledVector(d.velT, sn);
     const nt = _pv.copy(d.dir).multiplyScalar(-sn).addScaledVector(d.velT, cs);
@@ -2175,7 +2388,7 @@ function updateDust(dt) {
     d.velT.copy(nt).addScaledVector(d.dir, -nt.dot(d.dir)).normalize();
     const grow = ctx.clamp((ctx.state.time - d.born) / 0.9, 0, 1);
     d.grow = grow;
-    const dR = d.radius * grow * ctx.limitSizeF(d.shell, d.radius);
+    const dR = d.radius * grow * dSzMul * ctx.limitSizeF(d.shell, d.radius);
     const rWorld = d.shell * Rs;
     if (grow > 0.5 && (rWorld - dR <= ctx.state.R * ctx.view.ns || rWorld + dR >= LIMIT_OUT * Rs)) {
       // tocou o buraco negro ou a casca-limite externa: some (engolida / quebrada)
@@ -2200,6 +2413,10 @@ function updateDust(dt) {
       d.velT.addScaledVector(_v2, -2 * Math.min(0, vn) + 0.18);
       d.velT.addScaledVector(d.dir, -d.velT.dot(d.dir)).normalize();
       d.w += ctx.rnd(-0.02, 0.02);
+      if (d.isDiffDust && !d.dispersed) {
+        d.dispersed = true;
+        d.vr = (d.shell >= ds ? 1 : -1) * ctx.rnd(0.22, 0.42);
+      }
       break;
     }
     d.mesh.position.copy(d.dir).multiplyScalar(Rs * d.shell);
@@ -2214,6 +2431,18 @@ function updateDust(dt) {
   dustInstMesh.count = dust.length;
   dustInstMesh.instanceMatrix.needsUpdate = true;
   collideDust(Rs);
+  // Reposição automática de poeira orbital da casca de dificuldade expansiva (escalada por qScale)
+  const diffTarget = getDiffDustTarget();
+  if (activeDiffDust < diffTarget) {
+    diffReplenishAcc += DIFF_SHELL_CFG.replenishRate * dt;
+    while (diffReplenishAcc >= 1 && activeDiffDust < diffTarget) {
+      diffReplenishAcc -= 1;
+      if (!spawnDiffShellDust(0)) break;
+      activeDiffDust++;
+    }
+  } else {
+    diffReplenishAcc = 0;
+  }
   if (dust.length < 70 && Math.random() < dt * 1.0) spawnDust();   // teto mais baixo: menos poeira parada na órbita
   // poeira nascendo da borda externa: da casca-limite, descendo para dentro
   if (ctx.state.mode === 'playing') {
@@ -3010,6 +3239,7 @@ function fireBullet() {
     _aimD.divideScalar(reach);
     b.vel.copy(_aimD).multiplyScalar(speed);
     b.range = reach; b.alive = true; b.mesh.visible = true;
+    b.diffSide = 0; b.diffCrossed = false; b.diffFx = 0;
     b.mesh.position.copy(b.pos); b.mesh.quaternion.copy(s.q);
     emitParticle(b.pos.x, b.pos.y, b.pos.z, s.fwd.x * ctx.rnd(3, 7), s.fwd.y * ctx.rnd(3, 7), s.fwd.z * ctx.rnd(3, 7), ctx.rnd(0.1, 0.22), ctx.rnd(0.8, 1.6), 0.55, 0.95, 1.0, 0, 2);
   }
@@ -3025,6 +3255,7 @@ function fireMissile() {
   const m = missiles[missileCursor];
   missileCursor = (missileCursor + 1) % MISSILE_MAX;
   m.alive = true; m.life = 9; m.target = tgt ? tgt.a : null;   // míssil lento: mais tempo de voo
+  m.diffSide = 0; m.diffCrossed = false; m.diffFx = 0;
   m.obj.position.copy(ship.position).addScaledVector(ctx.shipState.fwd, 1.2 * ctx.sk()).addScaledVector(ctx.shipState.up, -0.35 * ctx.sk());
   m.vel.copy(ctx.shipState.fwd).multiplyScalar(missileSpeed());
   m.obj.visible = true;
@@ -3035,13 +3266,17 @@ function fireMissile() {
 }
 
 function updateMissiles(dt) {
+  const Rs = ctx.shellR();
   for (let i = 0; i < MISSILE_MAX; i++) {
     const m = missiles[i];
     if (!m.alive) continue;
     m.life -= dt;
     if (m.life <= 0) { m.alive = false; m.target = null; m.obj.visible = false; continue; }
     const pos = m.obj.position;
-    m.obj.scale.setScalar(SHIP_SCALE * ctx.view.obj * ctx.wscale() * ctx.objSizeF(pos) * (SHIP_MODEL_LEN / 300) * (MISSILE_REAL_M / MISSILE_MODEL_LEN));
+    const mDiffFx = checkDiffCrossing(m, pos.length() / Rs, dt);
+    const mSzMul = 1 + (DIFF_SHELL_CFG.shrinkFactor - 1) * mDiffFx;
+    const mSpdMul = 1 + (DIFF_SHELL_CFG.speedBoost - 1) * mDiffFx;
+    m.obj.scale.setScalar(SHIP_SCALE * ctx.view.obj * ctx.wscale() * ctx.objSizeF(pos) * mSzMul * (SHIP_MODEL_LEN / 300) * (MISSILE_REAL_M / MISSILE_MODEL_LEN));
     if (pos.length() < ctx.state.R * ctx.view.ns) { ripple(pos, 0.9); m.alive = false; m.target = null; m.obj.visible = false; continue; }
     // perde o alvo se ele explodiu/saiu
     if (m.target) {
@@ -3052,9 +3287,9 @@ function updateMissiles(dt) {
       _v1.copy(m.target.mesh.position).sub(pos).normalize();
       _v2.copy(m.vel).normalize();
       _v2.lerp(_v1, 1 - Math.exp(-MISSILE_TURN * dt)).normalize();
-      m.vel.copy(_v2).multiplyScalar(missileSpeed());
+      m.vel.copy(_v2).multiplyScalar(missileSpeed() * mSpdMul);
     }
-    _v1.copy(m.vel).multiplyScalar(dt * ctx.slowF(m.obj.position));
+    _v1.copy(m.vel).multiplyScalar(dt * ctx.slowF(m.obj.position) * mSpdMul);
     const seg = _v1.lengthSq();
     // colisão do míssil com o chefe do nível 5
     if (ctx.bossState.active) {
@@ -3095,15 +3330,15 @@ function updateMissiles(dt) {
       m.alive = false; m.target = null; m.obj.visible = false;
       const low = ctx.qScale <= VFX_CFG.impact.qScaleLow;
       const mCnt = low ? 12 : 22;
-      spawnThermalFlash(p, 2.2 * ctx.wscale(), 0.92);
+      spawnThermalFlash(p, 1.85 * ctx.wscale(), 0.92, 0x6fd3ff);
       for (let k = 0; k < mCnt; k++) {
         const plasma = Math.random() < 0.68;
         emitParticle(p.x, p.y, p.z, ctx.rnd(-9, 9), ctx.rnd(-8, 9), ctx.rnd(-9, 9),
           ctx.rnd(0.14, 0.42), ctx.rnd(0.65, 1.6),
-          plasma ? 0.82 : 0.72, plasma ? 0.96 : 0.82, plasma ? 1.0 : 0.92, 0.0, 0.35);
+          plasma ? 0.52 : 0.72, plasma ? 0.88 : 0.82, plasma ? 1.0 : 0.92, 0.0, 0.35);
       }
       a.hp = Math.min(a.hp, 1);
-      hitAsteroid(hit, p.x, p.y, p.z, m.vel.x, m.vel.y, m.vel.z, PHYSICS_CFG.missileImpulse / PHYSICS_CFG.laserImpulse);
+      hitAsteroid(hit, p.x, p.y, p.z, m.vel.x, m.vel.y, m.vel.z, PHYSICS_CFG.missileImpulse / PHYSICS_CFG.laserImpulse, 0x6fd3ff);
       ctx.addShake(0.45, a.mesh.position);
       continue;
     }
@@ -3126,7 +3361,7 @@ function bombWave() {
     if (i < 0) continue;                          // já foi destruído por outra coisa
     a.hp = 1;
     _hitSurface.copy(a.mesh.position).sub(ship.position);
-    hitAsteroid(i, a.mesh.position.x, a.mesh.position.y, a.mesh.position.z, _hitSurface.x, _hitSurface.y, _hitSurface.z, 0.7);
+    hitAsteroid(i, a.mesh.position.x, a.mesh.position.y, a.mesh.position.z, _hitSurface.x, _hitSurface.y, _hitSurface.z, 0.7, 0x56d8ff);
     k++;
   }
   bombing = false;
@@ -3135,13 +3370,23 @@ function useBomb() {
   if (ctx.state.mode !== 'playing' || ctx.state.bombCD > 0) return;
   ctx.state.bombCD = BOMB_CD;
   // fila da onda: só quem está no alcance agora, do mais perto ao mais longe (os cacos novos não entram)
+  const rng = aimRange();
   bombFila = asteroids.map((a) => ({ a, d: a.mesh.position.distanceTo(ship.position) }))
-    .filter((x) => x.d <= aimRange()).sort((p, q) => p.d - q.d);
+    .filter((x) => x.d <= rng).sort((p, q) => p.d - q.d);
+  // Pressão da bomba dispersa partículas da casca expansiva (que serão repostas automaticamente)
+  const ds = ctx.state.diffShell !== undefined ? ctx.state.diffShell : DIFF_SHELL_CFG.startShell;
+  for (let i = 0; i < dust.length; i++) {
+    const d = dust[i];
+    if (d.isDiffDust && !d.dispersed && d.mesh.position.distanceTo(ship.position) <= rng) {
+      d.dispersed = true;
+      d.vr = (d.shell >= ds ? 1 : -1) * ctx.rnd(0.35, 0.65);
+    }
+  }
   bombInicio = ctx.state.time;
   const n = bombFila.length;
   ctx.state.flash = Math.max(ctx.state.flash, 0.16);      // clarão leve, para a casca aparecer
-  spawnThermalFlash(ship.position, 2.8 * ctx.wscale(), 0.82);
-  spawnShockwave(ship.position, aimRange() * 0.95, 0.72, AUDIO_CFG.seismic.empSilence, 0.85);
+  spawnThermalFlash(ship.position, 2.8 * ctx.wscale(), 0.82, 0x56d8ff);
+  spawnShockwave(ship.position, rng * 0.95, 0.72, AUDIO_CFG.seismic.empSilence, 0.85);
   bombT0 = ctx.state.time;                           // solta a casca elétrica
   Sound.bomb();
   ctx.toast('BOMBA', n > 0 ? n + (n > 1 ? ' ASTEROIDES NA ÁREA' : ' ASTEROIDE NA ÁREA') : 'NENHUM ALVO PERTO');
@@ -3180,17 +3425,21 @@ function updateAsteroids(dt) {
   const rHoleOccSq = rHoleOcc * rHoleOcc;
   for (let i = asteroids.length - 1; i >= 0; i--) {
     const a = asteroids[i];
-    const sl = ctx.slowF(a.mesh.position), th = a.w * spd * sl * dt;
+    const diffFx = checkDiffCrossing(a, a.shell, dt);
+    const diffSpdMul = 1 + (DIFF_SHELL_CFG.speedBoost - 1) * diffFx;
+    const diffSzMul = 1 + (DIFF_SHELL_CFG.shrinkFactor - 1) * diffFx;
+    a.diffSizeMul = diffSzMul;
+    const sl = ctx.slowF(a.mesh.position), th = a.w * spd * sl * diffSpdMul * dt;
     const cs = Math.cos(th), sn = Math.sin(th);
     const nd = _v1.copy(a.dir).multiplyScalar(cs).addScaledVector(a.velT, sn);
     const nt = _pv.copy(a.dir).multiplyScalar(-sn).addScaledVector(a.velT, cs);
     a.dir.copy(nd).normalize(); a.velT.copy(nt); a.velT.addScaledVector(a.dir, -a.velT.dot(a.dir)).normalize();
     if (a.bound) { a.shell = a.home; a.vr = 0; }
-    else if (a.vr) a.shell += a.vr * sl * dt;                   // radial: do buraco negro para fora ou da casca-limite para dentro
+    else if (a.vr) a.shell += a.vr * sl * diffSpdMul * dt;      // radial: acelerado após atravessar a casca expansiva
     const grow = ctx.clamp((ctx.state.time - a.born) / 0.8, 0, 1);
     const gs = grow * grow * (3 - 2 * grow);
     a.grow = gs;
-    const aR = a.radius * gs * ctx.limitSizeF(a.shell, a.radius);
+    const aR = a.radius * gs * diffSzMul * ctx.limitSizeF(a.shell, a.radius);
     a.mesh.position.copy(a.dir).multiplyScalar(Rs * a.shell);
     a.mesh.scale.setScalar(aR);
     // Tumbling 3D livre de torque (Euler ponto médio / RK2) preservando |omega| sem atrito rotacional
@@ -3234,9 +3483,7 @@ function updateAsteroids(dt) {
     // tocar o horizonte do buraco negro ou a casca-limite externa destrói o asteroide
     const rWorld = a.shell * Rs;
     if (gs > 0.05 && (rWorld - aR <= ctx.state.R * ctx.view.ns || rWorld + aR >= LIMIT_OUT * Rs)) { consumeAsteroid(i, rWorld - aR <= ctx.state.R * ctx.view.ns); continue; }
-    if (a.flash > 0) {
-      a.flash = Math.max(0, a.flash - dt * 7.2);
-    }
+    if (a.flash > 0) a.flash = 0;
     // colisão com a nave (com a imunidade ligada, as duas naves atravessam as pedras sem dano)
     if (ctx.state.mode === 'playing' && gs > 0.65 && !ctx.state.god) {
       const d3 = ship.position.distanceTo(a.mesh.position);
@@ -3271,7 +3518,6 @@ const _ha = new T.Vector3(), _hb = new T.Vector3(), _hn = new T.Vector3();
 const _twQ = new T.Quaternion(), _twD = new T.Vector3(), _twW = new T.Vector3();
 function collideAsteroids() {              // quicam em 3D (massa pelo volume m ∝ r³); zero alocações por frame
   const Rs = ctx.shellR(), spd = Math.max(0.05, ctx.astRate() * ctx.state.slow);
-  const low = ctx.qScale <= VFX_CFG.impact.qScaleLow;
   const move = (a, n, d) => {
     a.mesh.position.addScaledVector(n, d);
     a.shell = a.mesh.position.length() / Rs;
@@ -3316,22 +3562,20 @@ function collideAsteroids() {              // quicam em 3D (massa pelo volume m 
       }
       if (closing > 1 && ctx.state.time - (a.bumpT || -9) > 0.3 && ctx.state.time - (b.bumpT || -9) > 0.3) {
         a.bumpT = b.bumpT = ctx.state.time;
-        _ha.copy(a.mesh.position).lerp(b.mesh.position, 0.5);
+        // Ponto real de contato entre as superfícies das duas rochas
+        _ha.copy(a.mesh.position).addScaledVector(_hn, ra * 0.92);
         getAsteroidVel(a, _hgv, spd, Rs);
         getAsteroidVel(b, _hvb, spd, Rs);
         _hgv.add(_hvb).multiplyScalar(0.5);
-        puff(_ha, Math.min(ra, rb) * 1.15, _hgv, _hn);
-        const sCnt = low ? 3 : 6;
-        for (let k = 0; k < sCnt; k++) {
-          emitParticle(_ha.x, _ha.y, _ha.z, ctx.rnd(-4.5, 4.5), ctx.rnd(-4, 4.5), ctx.rnd(-4.5, 4.5),
-            ctx.rnd(0.14, 0.38), ctx.rnd(0.45, 1.05), 0.72, 0.84, 0.94, 0.0, 0.14);
-        }
+        const rRef = Math.max(0.06, AST_TIERS.med.r * ctx.view.obj * ctx.wscale());
+        const rRef3 = rRef * rRef * rRef;
+        const minMassNorm = Math.min(ma, mb) / rRef3;
+        // Efeito mineral seco próprio (poeira mineral + lascas, sem flash nem cor de laser)
+        spawnRockCollisionVfx(_ha, _hn, _hgv, closing, Math.min(ra, rb), minMassNorm);
         if (ctx.state.mode === 'playing') {
           const sp = ctx.spatialFromWorld ? ctx.spatialFromWorld(_ha, _sndSpatial) : _sndSpatial;
           if (!ctx.spatialFromWorld || sp.dist < AUDIO_CFG.vacuum.maxAudibleDist) {
-            const rRef = Math.max(0.06, AST_TIERS.med.r * ctx.view.obj * ctx.wscale());
-            const rRef3 = rRef * rRef * rRef;
-            Sound.impact(fillSpatialOpt(_ha, Math.min(ma, mb) / rRef3, closing * 2.5, { rockCollide: true }));
+            Sound.impact(fillSpatialOpt(_ha, minMassNorm, closing * 2.5, { rockCollide: true }));
           }
         }
       }
@@ -3343,10 +3587,10 @@ function collideAsteroids() {              // quicam em 3D (massa pelo volume m 
 function twist(a, tq, gain) {
   addAsteroidTorque(a, tq, gain * 0.8);
 }
-// dano de batida conforme a força sentida (velocidade × peso do outro); 0,3 s de proteção
+// dano de batida conforme a força sentida (velocidade × peso do outro); 0,3 s de proteção (sem flash branco global)
 function bumpDamage(a, force, n, sg) {
   if (force <= 1.1 || a.hp <= 0 || ctx.state.time - (a.dmgT === undefined ? -9 : a.dmgT) < 0.3) return;
-  a.dmgT = ctx.state.time; a.hp -= force > 4 ? 2 : 1; a.flash = 1;
+  a.dmgT = ctx.state.time; a.hp -= force > 4 ? 2 : 1; a.flash = 0;
   a.hitDir.copy(n).multiplyScalar(sg);
   a.hasHitDir = true;
 }
@@ -3381,7 +3625,7 @@ function breakBumped() {
   _brokenList.length = 0;
 }
 
-function hitAsteroid(j, hx, hy, hz, ivx, ivy, ivz, impulseMul) {
+function hitAsteroid(j, hx, hy, hz, ivx, ivy, ivz, impulseMul, laserColor) {
   const a = asteroids[j];
   if (!a) return;
   const Rs = ctx.shellR(), spd = Math.max(0.05, ctx.astRate() * ctx.state.slow);
@@ -3412,8 +3656,16 @@ function hitAsteroid(j, hx, hy, hz, ivx, ivy, ivz, impulseMul) {
   } else {
     _impTorque.set(0, 0, 0);
   }
-  a.hp -= 1; a.flash = 1; a.hitCount = (a.hitCount || 0) + 1;
+  // Clarão localizado exatamente no ponto de impacto (ligeiramente deslocado na normal da superfície) na cor real do laser
+  _hitDirBuf.set(hx, hy, hz);
+  if (_impLever.lengthSq() > 1e-8) {
+    _impBack.copy(_impLever).normalize();
+    _hitDirBuf.addScaledVector(_impBack, 0.08 * ra);
+  }
+  const hitCol = laserColor !== undefined ? laserColor : bulletMat.color.getHex();
+  a.hp -= 1; a.flash = 0; a.hitCount = (a.hitCount || 0) + 1;
   if (a.hp <= 0) {
+    spawnThermalFlash(_hitDirBuf, Math.max(0.42, ra * 0.78), 0.78, hitCol);
     const T0 = AST_TIERS[a.tier] || AST_TIERS.med;
     const rad0 = a.radius, shell0 = a.shell, vr0 = a.vr, w0 = a.w;
     // Transfere fração do impulso/torque fatal ao corpo pai antes de removê-lo
@@ -3455,8 +3707,7 @@ function hitAsteroid(j, hx, hy, hz, ivx, ivy, ivz, impulseMul) {
     }
     if (tGain > 0) addAsteroidTorque(a, _impTorque, tGain);
     Sound.impact(fillSpatialOpt(a.mesh.position, mNorm, Math.max(4, dv * 6), { rubble: a.tier === 'big' || a.maxHp >= 3 }));
-    _hitDirBuf.set(hx, hy, hz);
-    spawnThermalFlash(_hitDirBuf, Math.max(0.42, a.radius * 0.85), 0.68);
+    spawnThermalFlash(_hitDirBuf, Math.max(0.36, ra * 0.62), 0.82, hitCol);
     _impBack.copy(hasImp ? _impUnit : a.dir).negate();
     // Ejeção reversa (DART) e desprendimento "rubble pile" em asteroides grandes
     emitEjectaPlume(_hitDirBuf, _impBack, _astVelA, ra, a.tier === 'big' || a.maxHp >= 3, a.hitCount);
@@ -3473,11 +3724,16 @@ function segHit(p, d, c, r) {
 }
 function updateBullets(dt) {
   const hole = ctx.state.R * ctx.view.ns;
+  const Rs = ctx.shellR();
+  const bColorHex = bulletMat.color.getHex();
   for (let i = 0; i < BULLET_MAX; i++) {
     const b = bullets[i];
     if (!b.alive) continue;
-    b.mesh.scale.setScalar(ctx.wscale() * ctx.objSizeF(b.mesh.position));
-    const d = _st.copy(b.vel).multiplyScalar(dt * ctx.slowF(b.pos));
+    const bDiffFx = checkDiffCrossing(b, b.pos.length() / Rs, dt);
+    const bSzMul = 1 + (DIFF_SHELL_CFG.shrinkFactor - 1) * bDiffFx;
+    const bSpdMul = 1 + (DIFF_SHELL_CFG.speedBoost - 1) * bDiffFx;
+    b.mesh.scale.setScalar(ctx.wscale() * ctx.objSizeF(b.mesh.position) * bSzMul);
+    const d = _st.copy(b.vel).multiplyScalar(dt * ctx.slowF(b.pos) * bSpdMul);
     const kill = () => { b.alive = false; b.mesh.visible = false; };
     // o seu tiro intercepta o míssil teleguiado inimigo
     for (let j = 0; j < BOSS_BULLET_MAX && b.alive; j++) {
@@ -3500,7 +3756,8 @@ function updateBullets(dt) {
     for (let j = asteroids.length - 1; j >= 0; j--) {
       const a = asteroids[j];
       if (a.grow < 0.35) continue;
-      const t = segHit(b.pos, d, a.mesh.position, a.radius * a.grow * ctx.limitSizeF(a.shell, a.radius) * 0.95 + BULLET_HIT * ctx.wscale());
+      const aRadEff = ctx.astRadius(a) * 0.95;
+      const t = segHit(b.pos, d, a.mesh.position, aRadEff + BULLET_HIT * ctx.wscale());
       if (t >= 0 && t < best) { best = t; hit = j; }
     }
     if (hit === -2) {
@@ -3512,9 +3769,9 @@ function updateBullets(dt) {
     if (hit >= 0) {
       kill();
       const a = asteroids[hit];
-      const aR = Math.max(0.05, a.radius * a.grow * ctx.limitSizeF(a.shell, a.radius) * 0.95);
+      const aR = Math.max(0.05, ctx.astRadius(a) * 0.95);
       computeSurfaceHit(b.pos, d, best, a.mesh.position, aR, _hitSurface);
-      hitAsteroid(hit, _hitSurface.x, _hitSurface.y, _hitSurface.z, b.vel.x, b.vel.y, b.vel.z, 1.0);
+      hitAsteroid(hit, _hitSurface.x, _hitSurface.y, _hitSurface.z, b.vel.x, b.vel.y, b.vel.z, 1.0, bColorHex);
       continue;
     }
     b.pos.add(d); b.mesh.position.copy(b.pos);
@@ -3525,7 +3782,7 @@ function updateBullets(dt) {
 }
 
 
-// anel de fótons fino e nítido, sempre de frente para a câmera
+// anel de fótons fino e nítido, sempre de frente para a câmera (v17: >4x densidade de anéis no mesmo shader)
 const photonRing = new T.Mesh(new T.RingGeometry(1.0, 1.85, 160, 1), new T.ShaderMaterial({
   uniforms: { uN: { value: new T.Vector3(0, 1, 0) }, uTime: diskMat.uniforms.uTime },
   vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -3542,16 +3799,17 @@ const photonRing = new T.Mesh(new T.RingGeometry(1.0, 1.85, 160, 1), new T.Shade
         + vec3(0.05, 0.8, 0.9) * line(r - 1.13, 0.07) * 0.8
         + vec3(1.0, 0.66, 0.34) * line(r - out2 + 0.09, 0.022) * (0.25 + 0.75 * g)
         + vec3(0.05, 0.65, 0.8) * line(r - out2, 0.05) * (0.2 + 0.8 * g);
-      // camadas entre o centro negro e o aro externo
+      // camadas entre o centro negro e o aro externo (v17: >4x mais anéis finos em shader único)
       float a = atan(vP.y, vP.x);
       float u = (r - 1.08) / (out2 - 1.08);
       float band = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.9, 1.08, u));
       float wob = 1.4 * sin(a * 2.0 - uTime * 0.7) + 0.8 * sin(a * 5.0 + uTime * 0.4);
-      float fine = pow(0.5 + 0.5 * sin(u * 52.0 + wob), 3.0);
-      float wide = 0.5 + 0.5 * sin(u * 19.0 - wob * 0.7 + 1.3);
-      vec3 lay = mix(vec3(0.02, 0.55, 0.72), vec3(1.0, 0.64, 0.32), smoothstep(0.72, 0.95, 0.5 + 0.5 * sin(u * 13.0 + 2.0)));
-      lay = mix(lay, vec3(0.7, 1.0, 1.0), fine * (1.0 - u) * 0.5);
-      col += lay * band * (0.12 + 0.6 * fine + 0.3 * wide) * (0.45 + 0.55 * g) * (1.0 - 0.35 * u);
+      float fine = pow(0.5 + 0.5 * sin(u * 220.0 + wob * 1.6), 3.0);
+      float ultra = pow(0.5 + 0.5 * sin(u * 340.0 - wob * 1.1), 4.0);
+      float wide = 0.5 + 0.5 * sin(u * 84.0 - wob * 0.7 + 1.3);
+      vec3 lay = mix(vec3(0.02, 0.55, 0.72), vec3(1.0, 0.64, 0.32), smoothstep(0.72, 0.95, 0.5 + 0.5 * sin(u * 56.0 + 2.0)));
+      lay = mix(lay, vec3(0.7, 1.0, 1.0), (fine * 0.55 + ultra * 0.45) * (1.0 - u) * 0.62);
+      col += lay * band * (0.14 + 0.62 * fine + 0.42 * ultra + 0.32 * wide) * (0.45 + 0.55 * g) * (1.0 - 0.32 * u);
       float v = max(u, 0.0);   // mesmo esmaecimento do disco: forte por dentro, sumindo para fora
       col *= min(1.0, 0.3 + 0.9 * exp(-v * 2.2)) * (1.0 - 0.75 * smoothstep(0.55, 1.15, v));
       gl_FragColor = vec4(col, 1.0);
@@ -3707,8 +3965,11 @@ function updateRipples() {
     collideAsteroids,
     collideDust,
     consumeAsteroid,
+    checkDiffCrossing,
     damageShip,
     decor,
+    diffShellMat,
+    diffShellMesh,
     dirAheadShip,
     disk,
     diskMat,
@@ -3721,6 +3982,7 @@ function updateRipples() {
     fireBullet,
     fireMissile,
     getAsteroidVel,
+    getDiffDustCount,
     getGrainCount,
     getParticleCount,
     getVfxCounts,
@@ -3739,6 +4001,7 @@ function updateRipples() {
     photon,
     photonRing,
     plist,
+    populateDiffShellDust,
     removeAsteroid,
     reticle,
     reticleMat,
@@ -3756,9 +4019,11 @@ function updateRipples() {
     spawnAsteroid,
     spawnBoss,
     spawnBound,
+    spawnDiffShellDust,
     spawnDust,
     spawnGrains,
     spawnRadialAsteroid,
+    spawnRockCollisionVfx,
     spawnShockwave,
     spawnThermalFlash,
     splitAsteroid,

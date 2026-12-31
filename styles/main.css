@@ -263,7 +263,6 @@
     left:50% !important; right:auto !important; transform:translateX(-50%) !important; flex-direction:row;}
   body.playing:not(.touch) #hud .hud-top{padding-right:0;}
   #bossHud{margin-top:34px;}
-  #sensorBtn.off{opacity:.4; text-decoration:line-through;}
   #enemyArrow{position:fixed; left:0; top:0; width:0; height:0; z-index:5; pointer-events:none; display:none;}
   #enemyArrow i{position:absolute; left:-11px; top:-13px; border-left:24px solid #ff4a3d; border-top:13px solid transparent;
     border-bottom:13px solid transparent; filter:drop-shadow(0 0 8px #ff4a3d);}
@@ -340,10 +339,6 @@
   #bombBtn{right:86px; bottom:68px;}
   #pauseOpts{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:18px;}
   #pauseOpts > button{position:static !important; width:auto !important; height:44px !important; margin:0; opacity:1 !important; pointer-events:auto; font:700 12px ui-monospace,Menlo,monospace; border:1px solid #48d8ff; border-radius:6px; background:rgba(6,16,32,.85); color:#bff4ff; display:block !important;}
-  #pauseOpts > #sensorBtn{font-size:0;}
-  #pauseOpts > #sensorBtn::before{content:"◎ SENSORES: SIM"; font-size:12px;}
-  #pauseOpts > #sensorBtn.off::before{content:"◎ SENSORES: NÃO";}
-  #pauseOpts > #sensorBtn.off{text-decoration:none;}
   #pauseOpts > #fsBtn{grid-column:1 / -1;}
   #pauseOpts > #fsBtn[aria-pressed="true"]{color:#fff; border-color:#5fd0ff; background:rgba(20,70,95,.75);}
   /* configurações: botão só na pausa; painel logo abaixo da fileira de botões */
@@ -466,15 +461,20 @@
   #stick::after, #cross::after{top:39px !important; width:112px !important; height:34px !important;}
   #touch #fireBtn{position:absolute; right:119px !important; left:auto !important; bottom:10px !important; top:auto !important; width:72px !important; height:72px !important; z-index:3;}
   #touch #bombBtn{position:absolute; left:119px !important; right:auto !important; bottom:10px !important; top:auto !important; width:72px !important; height:72px !important; z-index:3;}
-  #touch #missileBtn{position:absolute; right:111px !important; left:auto !important; bottom:86px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
-  #touch #lockBtn{position:absolute; left:111px !important; right:auto !important; bottom:86px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
-  #touch #btn3Btn{position:absolute; right:63px !important; left:auto !important; bottom:124px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
-  #touch #orbBtn{position:absolute; left:63px !important; right:auto !important; bottom:124px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
-  #touch #nitroBtn{position:absolute; right:5px !important; left:auto !important; bottom:123px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
+  /* v17: Esquerda 2 = Míssil, Esquerda 3 = Câmera, Esquerda 4 = Seguir; Direita 2 = Nitro, Direita 3 = Piloto auto, Direita 4 = Orbitar */
+  #touch #missileBtn{position:absolute; left:111px !important; right:auto !important; bottom:86px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
+  #touch #nitroBtn{position:absolute; right:111px !important; left:auto !important; bottom:86px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
+  #touch #btn3Btn{position:absolute; left:63px !important; right:auto !important; bottom:124px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
+  #touch #lockBtn{position:absolute; right:63px !important; left:auto !important; bottom:124px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
   #touch #btn4Btn{position:absolute; left:5px !important; right:auto !important; bottom:123px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
+  #touch #orbBtn{position:absolute; right:5px !important; left:auto !important; bottom:123px !important; top:auto !important; width:54px !important; height:54px !important; z-index:3;}
   #btn3Btn, #btn4Btn{padding:0; pointer-events:auto; border-radius:50%; border:2px solid #48d8ff; color:#eaffff; background:rgba(6,16,32,.8); font:800 18px ui-monospace,Menlo,monospace; touch-action:none;}
   #btn4Btn{font-size:9px !important;} #btn4Btn.on{border-color:#5dff8a; background:rgba(93,255,138,.45); box-shadow:0 0 22px #5dff8a;}
   #btn3Btn:active, #btn4Btn:active{transform:scale(.94); background:rgba(72,216,255,.35);}
+  /* botão CÂMERA (1ª pessoa: Cabine / Bico) */
+  #btn3Btn{display:flex; align-items:center; justify-content:center; position:absolute; font-size:0 !important;
+    --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.1' stroke-linejoin='round'%3E%3Cpath d='M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.4-2h4.2l1.4 2h2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z'/%3E%3Ccircle cx='12' cy='12.5' r='3.2'/%3E%3C/svg%3E");}
+  #btn3Btn::before{content:""; width:52%; height:52%; background:var(--c); -webkit-mask:var(--i) center/contain no-repeat; mask:var(--i) center/contain no-repeat; filter:brightness(1.3);}
   /* botão SEGUIR: alvo no alto e setas subindo atrás dele */
   #btn4Btn{display:flex; align-items:center; justify-content:center; position:absolute; font-size:0 !important;
     --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='19' cy='12' r='3.5'/%3E%3Cpath d='M2 6l5 6-5 6M8 6l5 6-5 6'/%3E%3C/svg%3E");}
@@ -490,7 +490,7 @@
   #touch #btn4Btn.ready{--c:#5dff8a;}
   #btn4Btn::before, #btn4Btn.on::before{background:var(--c);}
   #btn4Btn::after, #btn4Btn.on::after{border-color:var(--c);}
-  #touch #btn4Btn.on{--c:#5dff8a; background:radial-gradient(circle,color-mix(in srgb,#5dff8a 38%,#050b18) 48%,color-mix(in srgb,#5dff8a 75%,#050b18) 100%);
+  #touch #btn3Btn.on, #touch #btn4Btn.on{--c:#5dff8a; background:radial-gradient(circle,color-mix(in srgb,#5dff8a 38%,#050b18) 48%,color-mix(in srgb,#5dff8a 75%,#050b18) 100%);
     box-shadow:0 0 22px #5dff8a, inset 0 0 14px #5dff8a; filter:brightness(1.14);}
   #touch #btn3Btn:active, #touch #btn4Btn:active{transform:scale(.94); filter:brightness(1.4);}
 
@@ -566,27 +566,33 @@ body.dev #perfMeter{display:flex;}
 }
 #touch #missileBtn{
   bottom:calc(env(safe-area-inset-bottom, 0px) + 86px) !important;
-  right:calc(env(safe-area-inset-right, 0px) + 111px) !important;
-}
-#touch #lockBtn{
-  bottom:calc(env(safe-area-inset-bottom, 0px) + 86px) !important;
   left:calc(env(safe-area-inset-left, 0px) + 111px) !important;
+  right:auto !important;
+}
+#touch #nitroBtn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 86px) !important;
+  right:calc(env(safe-area-inset-right, 0px) + 111px) !important;
+  left:auto !important;
 }
 #touch #btn3Btn{
   bottom:calc(env(safe-area-inset-bottom, 0px) + 124px) !important;
-  right:calc(env(safe-area-inset-right, 0px) + 63px) !important;
-}
-#touch #orbBtn{
-  bottom:calc(env(safe-area-inset-bottom, 0px) + 124px) !important;
   left:calc(env(safe-area-inset-left, 0px) + 63px) !important;
+  right:auto !important;
 }
-#touch #nitroBtn{
-  bottom:calc(env(safe-area-inset-bottom, 0px) + 123px) !important;
-  right:calc(env(safe-area-inset-right, 0px) + 5px) !important;
+#touch #lockBtn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 124px) !important;
+  right:calc(env(safe-area-inset-right, 0px) + 63px) !important;
+  left:auto !important;
 }
 #touch #btn4Btn{
   bottom:calc(env(safe-area-inset-bottom, 0px) + 123px) !important;
   left:calc(env(safe-area-inset-left, 0px) + 5px) !important;
+  right:auto !important;
+}
+#touch #orbBtn{
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 123px) !important;
+  right:calc(env(safe-area-inset-right, 0px) + 5px) !important;
+  left:auto !important;
 }
 body.touch #hud{
   padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 210px);
@@ -610,12 +616,12 @@ body.fs #bombBtn, body.fs #missileBtn, body.fs #nitroBtn, body.fs #btn3Btn, body
   #touch #fireBtn{right:calc(env(safe-area-inset-right, 0px) + 106px) !important;}
   #touch #bombBtn{left:calc(env(safe-area-inset-left, 0px) + 106px) !important;}
   #touch #missileBtn, #touch #lockBtn, #touch #btn3Btn, #touch #orbBtn, #touch #nitroBtn, #touch #btn4Btn{width:48px !important; height:48px !important;}
-  #touch #missileBtn{right:calc(env(safe-area-inset-right, 0px) + 100px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 78px) !important;}
-  #touch #lockBtn{left:calc(env(safe-area-inset-left, 0px) + 100px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 78px) !important;}
-  #touch #btn3Btn{right:calc(env(safe-area-inset-right, 0px) + 56px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 112px) !important;}
-  #touch #orbBtn{left:calc(env(safe-area-inset-left, 0px) + 56px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 112px) !important;}
-  #touch #nitroBtn{right:calc(env(safe-area-inset-right, 0px) + 4px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 110px) !important;}
-  #touch #btn4Btn{left:calc(env(safe-area-inset-left, 0px) + 4px) !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 110px) !important;}
+  #touch #missileBtn{left:calc(env(safe-area-inset-left, 0px) + 100px) !important; right:auto !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 78px) !important;}
+  #touch #nitroBtn{right:calc(env(safe-area-inset-right, 0px) + 100px) !important; left:auto !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 78px) !important;}
+  #touch #btn3Btn{left:calc(env(safe-area-inset-left, 0px) + 56px) !important; right:auto !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 112px) !important;}
+  #touch #lockBtn{right:calc(env(safe-area-inset-right, 0px) + 56px) !important; left:auto !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 112px) !important;}
+  #touch #btn4Btn{left:calc(env(safe-area-inset-left, 0px) + 4px) !important; right:auto !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 110px) !important;}
+  #touch #orbBtn{right:calc(env(safe-area-inset-right, 0px) + 4px) !important; left:auto !important; bottom:calc(env(safe-area-inset-bottom, 0px) + 110px) !important;}
 }
 
 /* modo horizontal (landscape / altura compacta): HUD enxuto e clusters laterais com mira livre */
@@ -698,27 +704,33 @@ body.baixo #touch #nitroBtn, body.baixo #touch #btn4Btn{
   width:48px !important; height:48px !important;
 }
 body.baixo #touch #missileBtn{
-  right:calc(env(safe-area-inset-right, 0px) + 126px) !important;
+  left:calc(env(safe-area-inset-left, 0px) + 126px) !important;
+  right:auto !important;
   bottom:calc(env(safe-area-inset-bottom, 0px) + 92px) !important;
 }
-body.baixo #touch #lockBtn{
-  left:calc(env(safe-area-inset-left, 0px) + 126px) !important;
+body.baixo #touch #nitroBtn{
+  right:calc(env(safe-area-inset-right, 0px) + 126px) !important;
+  left:auto !important;
   bottom:calc(env(safe-area-inset-bottom, 0px) + 92px) !important;
 }
 body.baixo #touch #btn3Btn{
-  right:calc(env(safe-area-inset-right, 0px) + 70px) !important;
-  bottom:calc(env(safe-area-inset-bottom, 0px) + 126px) !important;
-}
-body.baixo #touch #orbBtn{
   left:calc(env(safe-area-inset-left, 0px) + 70px) !important;
+  right:auto !important;
   bottom:calc(env(safe-area-inset-bottom, 0px) + 126px) !important;
 }
-body.baixo #touch #nitroBtn{
-  right:calc(env(safe-area-inset-right, 0px) + 14px) !important;
+body.baixo #touch #lockBtn{
+  right:calc(env(safe-area-inset-right, 0px) + 70px) !important;
+  left:auto !important;
   bottom:calc(env(safe-area-inset-bottom, 0px) + 126px) !important;
 }
 body.baixo #touch #btn4Btn{
   left:calc(env(safe-area-inset-left, 0px) + 14px) !important;
+  right:auto !important;
+  bottom:calc(env(safe-area-inset-bottom, 0px) + 126px) !important;
+}
+body.baixo #touch #orbBtn{
+  right:calc(env(safe-area-inset-right, 0px) + 14px) !important;
+  left:auto !important;
   bottom:calc(env(safe-area-inset-bottom, 0px) + 126px) !important;
 }
 body.baixo.fs #stick, body.baixo.fs #cross, body.baixo.fs #fireBtn, body.baixo.fs #orbBtn, body.baixo.fs #lockBtn,
@@ -784,17 +796,23 @@ body.touch.gamepad-active #touch > .on{opacity:1 !important;}
 #padToast.off{border-color:rgba(255,110,95,.6); color:#ffd4ce; box-shadow:0 0 18px rgba(255,90,70,.24);}
 body.baixo #padToast{top:calc(env(safe-area-inset-top, 0px) + 50px);}
 
-/* ---------- v16: botões futuristas neon de interface (sem imagens pesadas) ---------- */
+/* ---------- v17: botões holográficos realistas com destaque forte no selecionado ---------- */
+/* O indicador do buraco negro passa a ser desenhado em "V" dinâmico no canvas #hudSym */
+#holeArrow{display:none !important;}
+
 .btn, #pauseOpts > button, #devPanel button, #utils button{
   position:relative;
   overflow:hidden;
   border-radius:0;
-  border:1px solid rgba(0,229,255,.46);
-  background:rgba(5,13,28,.82);
-  color:#d8f7ff;
+  border:1px solid rgba(0,224,255,.42);
+  background:linear-gradient(165deg, rgba(16,38,68,.88) 0%, rgba(6,15,32,.92) 55%, rgba(3,10,22,.96) 100%);
+  color:#d9f7ff;
   text-shadow:0 0 8px rgba(0,229,255,.32);
-  box-shadow:inset 0 0 12px rgba(0,229,255,.14);
-  transition:border-color .14s ease, background .14s ease, color .14s ease, box-shadow .14s ease, transform .10s ease;
+  box-shadow:
+    inset 0 1px 0 rgba(160,244,255,.32),
+    inset 0 -1px 0 rgba(0,180,220,.24),
+    inset 0 0 14px rgba(0,229,255,.15);
+  transition:border-color .14s ease, background .14s ease, color .14s ease, box-shadow .14s ease, transform .12s ease, filter .14s ease;
 }
 .btn{
   clip-path:polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
@@ -809,6 +827,21 @@ body.baixo #padToast{top:calc(env(safe-area-inset-top, 0px) + 50px);}
   clip-path:polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
 }
 
+/* Filete lateral esquerdo luminoso e marcadores angulares internos */
+.btn::before, #pauseOpts > button::before, #devPanel button::before, #utils button::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  opacity:.42;
+  background:
+    linear-gradient(180deg, rgba(0,240,255,.95), rgba(0,240,255,.25)) 0 0 / 3px 100% no-repeat,
+    linear-gradient(90deg, rgba(160,248,255,.9), rgba(160,248,255,.9)) calc(100% - 3px) 3px / 10px 1.5px no-repeat,
+    linear-gradient(180deg, rgba(160,248,255,.9), rgba(160,248,255,.9)) calc(100% - 3px) 3px / 1.5px 10px no-repeat,
+    linear-gradient(90deg, rgba(160,248,255,.75), rgba(160,248,255,.75)) 4px calc(100% - 3px) / 10px 1.5px no-repeat;
+  transition:opacity .14s ease;
+}
+
 /* Flare horizontal GPU-leve (somente transform e opacity) */
 .btn::after, #pauseOpts > button::after, #devPanel button::after, #utils button::after{
   content:"";
@@ -817,7 +850,7 @@ body.baixo #padToast{top:calc(env(safe-area-inset-top, 0px) + 50px);}
   pointer-events:none;
   opacity:0;
   transform:translateX(-110%) skewX(-18deg);
-  background:linear-gradient(90deg, transparent 0%, rgba(0,229,255,.16) 30%, rgba(196,253,255,.86) 50%, rgba(0,229,255,.16) 70%, transparent 100%);
+  background:linear-gradient(90deg, transparent 0%, rgba(0,240,255,.18) 30%, rgba(210,254,255,.92) 50%, rgba(0,240,255,.18) 70%, transparent 100%);
 }
 .btn.ui-flash::after, #pauseOpts > button.ui-flash::after, #devPanel button.ui-flash::after, #utils button.ui-flash::after{
   animation:uiFlare .28s cubic-bezier(.22,1,.36,1) forwards;
@@ -830,60 +863,86 @@ body.baixo #padToast{top:calc(env(safe-area-inset-top, 0px) + 50px);}
 
 /* Estado secundário (ghost) */
 .btn.ghost{
-  border-color:rgba(0,229,255,.34);
-  background:rgba(6,16,34,.72);
+  border-color:rgba(0,224,255,.30);
+  background:linear-gradient(165deg, rgba(11,26,50,.80) 0%, rgba(5,12,26,.86) 100%);
   color:#bfefff;
-  box-shadow:inset 0 0 10px rgba(0,229,255,.10);
+  box-shadow:inset 0 1px 0 rgba(140,235,255,.22), inset 0 0 10px rgba(0,229,255,.09);
 }
 
-/* Estado 1: Hover / Foco (mouse, teclado ou controle Bluetooth) */
+/* Estado 1: Hover / Foco / Selecionado (contorno ciano #00f0ff mais espesso, glow e leve escala) */
 .btn:hover, .btn:focus-visible, .btn.ui-focus,
 #pauseOpts > button:hover, #pauseOpts > button:focus-visible, #pauseOpts > button.ui-focus,
 #devPanel button:hover, #devPanel button:focus-visible, #devPanel button.ui-focus,
 #utils button:hover, #utils button:focus-visible, #utils button.ui-focus{
-  border-color:#00e5ff;
+  border-color:#00f0ff;
   color:#ffffff;
-  background:rgba(7,30,58,.90);
-  box-shadow:inset 0 0 16px rgba(0,229,255,.32);
+  background:linear-gradient(165deg, rgba(16,74,116,.94) 0%, rgba(8,40,74,.95) 55%, rgba(6,28,54,.98) 100%);
+  box-shadow:
+    inset 0 0 0 1px #00f0ff,
+    inset 0 1px 0 rgba(220,255,255,.65),
+    inset 0 0 22px rgba(0,240,255,.42);
+  filter:drop-shadow(0 0 10px rgba(0,240,255,.55));
+  transform:scale(1.03);
   outline:none;
 }
-.btn:hover{transform:translateY(-1px);}
+.btn:hover::before, .btn:focus-visible::before, .btn.ui-focus::before,
+#pauseOpts > button:hover::before, #pauseOpts > button:focus-visible::before, #pauseOpts > button.ui-focus::before,
+#devPanel button:hover::before, #devPanel button:focus-visible::before, #devPanel button.ui-focus::before,
+#utils button:hover::before, #utils button:focus-visible::before, #utils button.ui-focus::before{
+  opacity:1;
+}
 
 /* Estado 2: Clique / Confirmação (flash ciano intenso) */
 .btn.ui-flash, .btn:active,
 #pauseOpts > button.ui-flash, #pauseOpts > button:active,
 #devPanel button.ui-flash, #devPanel button:active,
 #utils button.ui-flash, #utils button:active{
-  border-color:#9ff8ff;
+  border-color:#b2fcff;
   color:#ffffff;
-  background:rgba(0,229,255,.24);
-  box-shadow:inset 0 0 22px rgba(0,229,255,.52);
+  background:linear-gradient(165deg, rgba(0,240,255,.36), rgba(10,58,92,.92));
+  box-shadow:
+    inset 0 0 0 1px #b2fcff,
+    inset 0 0 24px rgba(0,240,255,.58);
+  filter:drop-shadow(0 0 12px rgba(0,240,255,.72));
   transform:scale(.98);
 }
 
-/* Estado 3: Cancelar / Voltar / Fechar (vermelho neon angular) */
+/* Estado 3: Cancelar / Voltar / Fechar (vermelho neon #ff3b5c) */
 .btn.btn-cancel, [data-ui="cancel"]{
-  border-color:rgba(255,59,92,.72);
-  background:rgba(34,8,18,.84);
-  color:#ffd4dc;
-  text-shadow:0 0 8px rgba(255,59,92,.36);
-  box-shadow:inset 0 0 14px rgba(255,59,92,.22);
+  border-color:rgba(255,59,92,.76);
+  background:linear-gradient(165deg, rgba(56,12,26,.90) 0%, rgba(28,6,14,.94) 100%);
+  color:#ffd6de;
+  text-shadow:0 0 8px rgba(255,59,92,.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255,165,182,.35),
+    inset 0 -1px 0 rgba(255,59,92,.25),
+    inset 0 0 14px rgba(255,59,92,.24);
+}
+.btn.btn-cancel::before, [data-ui="cancel"]::before{
+  background:
+    linear-gradient(180deg, rgba(255,59,92,.98), rgba(255,59,92,.3)) 0 0 / 3px 100% no-repeat,
+    linear-gradient(90deg, rgba(255,175,190,.9), rgba(255,175,190,.9)) calc(100% - 3px) 3px / 10px 1.5px no-repeat,
+    linear-gradient(180deg, rgba(255,175,190,.9), rgba(255,175,190,.9)) calc(100% - 3px) 3px / 1.5px 10px no-repeat,
+    linear-gradient(90deg, rgba(255,140,160,.75), rgba(255,140,160,.75)) 4px calc(100% - 3px) / 10px 1.5px no-repeat;
 }
 .btn.btn-cancel::after, [data-ui="cancel"]::after{
-  background:linear-gradient(90deg, transparent 0%, rgba(255,59,92,.20) 30%, rgba(255,175,190,.86) 50%, rgba(255,59,92,.20) 70%, transparent 100%);
+  background:linear-gradient(90deg, transparent 0%, rgba(255,59,92,.20) 30%, rgba(255,185,200,.90) 50%, rgba(255,59,92,.20) 70%, transparent 100%);
 }
 .btn.btn-cancel:hover, .btn.btn-cancel:focus-visible, .btn.btn-cancel.ui-focus,
 [data-ui="cancel"]:hover, [data-ui="cancel"]:focus-visible, [data-ui="cancel"].ui-focus{
   border-color:#ff3b5c;
   color:#ffffff;
-  background:rgba(62,12,26,.92);
-  box-shadow:inset 0 0 18px rgba(255,59,92,.40);
+  background:linear-gradient(165deg, rgba(96,16,38,.95) 0%, rgba(54,10,22,.96) 100%);
+  box-shadow:
+    inset 0 0 0 1px #ff3b5c,
+    inset 0 0 22px rgba(255,59,92,.48);
+  filter:drop-shadow(0 0 10px rgba(255,59,92,.62));
 }
 .btn.btn-cancel.ui-flash, .btn.btn-cancel:active,
 [data-ui="cancel"].ui-flash, [data-ui="cancel"]:active{
-  border-color:#ff8ea2;
-  background:rgba(255,59,92,.28);
-  box-shadow:inset 0 0 22px rgba(255,59,92,.58);
+  border-color:#ff9cae;
+  background:rgba(255,59,92,.32);
+  box-shadow:inset 0 0 0 1px #ff9cae, inset 0 0 24px rgba(255,59,92,.64);
 }
 .cfg-close{
   width:100%;
@@ -893,40 +952,144 @@ body.baixo #padToast{top:calc(env(safe-area-inset-top, 0px) + 50px);}
   letter-spacing:.22em;
 }
 
-/* Estado 4: Iniciar Missão / Jogar de novo (destaque geométrico ciano) */
+/* Estado 4: Iniciar Missão / Jogar de novo (destaque ciano + aura sutil pulsante) */
+@keyframes startAura{
+  0%, 100%{filter:drop-shadow(0 0 7px rgba(0,240,255,.32));}
+  50%{filter:drop-shadow(0 0 15px rgba(0,240,255,.68));}
+}
 .btn.btn-start, [data-ui="start"]{
-  border-color:#00e5ff;
-  background:linear-gradient(180deg, rgba(0,229,255,.24), rgba(5,22,46,.92));
+  border-color:#00f0ff;
+  background:linear-gradient(165deg, rgba(0,229,255,.28) 0%, rgba(7,34,66,.94) 60%, rgba(4,18,38,.98) 100%);
   color:#ffffff;
-  text-shadow:0 0 12px rgba(0,229,255,.78);
-  box-shadow:inset 0 0 22px rgba(0,229,255,.36);
+  text-shadow:0 0 12px rgba(0,240,255,.80);
+  box-shadow:
+    inset 0 1px 0 rgba(215,254,255,.55),
+    inset 0 -1px 0 rgba(0,224,255,.42),
+    inset 0 0 22px rgba(0,240,255,.36);
+}
+#startBtn, #againBtn{
+  animation:startAura 2.8s ease-in-out infinite;
+}
+#startBtn:hover, #startBtn:focus-visible, #startBtn.ui-focus,
+#againBtn:hover, #againBtn:focus-visible, #againBtn.ui-focus{
+  animation:none;
 }
 .btn.btn-start:hover, .btn.btn-start:focus-visible, .btn.btn-start.ui-focus,
 [data-ui="start"]:hover, [data-ui="start"]:focus-visible, [data-ui="start"].ui-focus{
-  border-color:#96f8ff;
-  background:linear-gradient(180deg, rgba(0,229,255,.34), rgba(7,32,64,.95));
-  box-shadow:inset 0 0 26px rgba(0,229,255,.52);
+  border-color:#a8fbff;
+  background:linear-gradient(165deg, rgba(0,240,255,.40), rgba(10,48,88,.96));
+  box-shadow:
+    inset 0 0 0 1px #a8fbff,
+    inset 0 0 28px rgba(0,240,255,.58);
+  filter:drop-shadow(0 0 14px rgba(0,240,255,.76));
 }
 
-/* Preserva alto contraste nos estados ligados de diagnóstico e opções */
-#pauseOpts > button[aria-pressed="true"]{
-  border-color:#00e5ff;
+/* Botão Tutorial (mesmo estilo chanfrado neon com acento ciano-esmeralda) */
+.btn.btn-tutorial{
+  border-color:rgba(93,255,178,.72);
+  background:linear-gradient(165deg, rgba(16,72,62,.88) 0%, rgba(6,28,32,.94) 65%, rgba(4,16,22,.98) 100%);
+  color:#dcfff0;
+  text-shadow:0 0 10px rgba(93,255,178,.52);
+  box-shadow:
+    inset 0 1px 0 rgba(190,255,228,.40),
+    inset 0 -1px 0 rgba(93,255,178,.28),
+    inset 0 0 18px rgba(93,255,178,.20);
+}
+.btn.btn-tutorial::before{
+  background:
+    linear-gradient(180deg, rgba(93,255,178,.95), rgba(93,255,178,.28)) 0 0 / 3px 100% no-repeat,
+    linear-gradient(90deg, rgba(185,255,224,.88), rgba(185,255,224,.88)) calc(100% - 3px) 3px / 10px 1.5px no-repeat,
+    linear-gradient(180deg, rgba(185,255,224,.88), rgba(185,255,224,.88)) calc(100% - 3px) 3px / 1.5px 10px no-repeat,
+    linear-gradient(90deg, rgba(160,255,210,.72), rgba(160,255,210,.72)) 4px calc(100% - 3px) / 10px 1.5px no-repeat;
+}
+.btn.btn-tutorial:hover, .btn.btn-tutorial:focus-visible, .btn.btn-tutorial.ui-focus{
+  border-color:#7dffc2;
   color:#ffffff;
-  background:rgba(12,54,84,.88);
-  box-shadow:inset 0 0 16px rgba(0,229,255,.34);
+  background:linear-gradient(165deg, rgba(24,112,88,.94) 0%, rgba(10,54,48,.96) 100%);
+  box-shadow:inset 0 0 0 1px #7dffc2, inset 0 0 24px rgba(93,255,178,.44);
+  filter:drop-shadow(0 0 12px rgba(93,255,178,.62));
+}
+
+/* Estados ativos inequívocos (LED/borda acesinha) */
+#pauseOpts > button[aria-pressed="true"],
+.btn[aria-pressed="true"],
+.btn.is-active,
+#pauseOpts > button.is-active,
+#utils button.fp,
+#utils button.is-active{
+  border-color:#5dffb2;
+  color:#ffffff;
+  background:linear-gradient(165deg, rgba(16,90,78,.92) 0%, rgba(8,46,66,.95) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(93,255,178,.92),
+    inset 0 0 18px rgba(93,255,178,.36);
+  filter:drop-shadow(0 0 8px rgba(93,255,178,.46));
+}
+#pauseOpts > button[aria-pressed="true"]::before,
+#utils button.fp::before{
+  opacity:1;
+  background:linear-gradient(180deg, #5dffb2, rgba(93,255,178,.4)) 0 0 / 3px 100% no-repeat;
 }
 #devPanel button.on{
-  border-color:rgba(120,255,185,.85);
-  background:rgba(20,76,50,.88);
+  border-color:#78ffb9;
+  background:linear-gradient(165deg, rgba(24,96,62,.92) 0%, rgba(12,48,34,.95) 100%);
   color:#f2fff8;
-  box-shadow:inset 0 0 14px rgba(80,255,170,.30);
+  box-shadow:inset 0 0 0 1px rgba(120,255,185,.78), inset 0 0 14px rgba(80,255,170,.32);
 }
+#devPanel button.on::before{opacity:1;}
 body.dev #devBtn{
   color:#9dffc4;
-  border-color:rgba(120,255,180,.62);
-  background:rgba(18,64,42,.68);
+  border-color:rgba(120,255,180,.72);
+  background:linear-gradient(165deg, rgba(22,82,54,.84), rgba(10,36,24,.90));
+  box-shadow:inset 0 0 0 1px rgba(120,255,180,.42), inset 0 0 12px rgba(80,255,170,.24);
 }
-body.touch #helpBtn{color:#cbb8ff; border-color:rgba(160,130,255,.52); background:rgba(48,30,96,.62);}
-body.touch #muteBtn{color:#9fe8ff; border-color:rgba(0,229,255,.46); background:rgba(10,42,64,.62);}
+body.touch #helpBtn{color:#d2c0ff; border-color:rgba(160,130,255,.58); background:linear-gradient(165deg, rgba(58,36,114,.78), rgba(24,14,52,.88));}
+body.touch #muteBtn{color:#9fe8ff; border-color:rgba(0,229,255,.52); background:linear-gradient(165deg, rgba(14,56,82,.78), rgba(6,24,42,.88));}
+
+/* Barra compacta do Modo Tutorial / Demo */
+#tutorialBar{
+  position:fixed;
+  left:50%;
+  top:calc(env(safe-area-inset-top, 0px) + 56px);
+  transform:translateX(-50%);
+  z-index:13;
+  display:none;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+  justify-content:center;
+  max-width:calc(100vw - 24px);
+  padding:6px 10px;
+  border:1px solid rgba(93,255,178,.58);
+  background:rgba(4,16,28,.82);
+  box-shadow:inset 0 0 14px rgba(93,255,178,.16), 0 4px 18px rgba(0,0,0,.45);
+  clip-path:polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  pointer-events:auto;
+}
+body.playing.tutorial #tutorialBar{display:flex;}
+#tutorialBar .tut-badge{
+  font:800 9.5px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.12em;
+  color:#8dffc8;
+  white-space:nowrap;
+}
+#tutorialBar .tut-actions{
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+#tutorialBar .tut-btn{
+  padding:6px 11px;
+  font-size:9.5px;
+  letter-spacing:.14em;
+  white-space:nowrap;
+}
+body.baixo #tutorialBar{
+  top:calc(env(safe-area-inset-top, 0px) + 50px);
+  padding:4px 8px;
+  gap:6px;
+}
+body.baixo #tutorialBar .tut-btn{padding:5px 9px; font-size:9px;}
+
 
 

@@ -27,7 +27,15 @@ function haptic(kind) {
    ====================================================================== */
 const input = { yl: false, yr: false, left: false, right: false, up: false, down: false, fire: false, pointerFire: false, missile: false, nitro: false, ax: 0, ay: 0 };
 const keyMap = { KeyA: 'yl', ArrowLeft: 'left', KeyD: 'yr', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'pup', KeyS: 'down', ArrowDown: 'pdown', Space: 'fire', KeyQ: 'yl', KeyE: 'yr' };
+function isTypingOrAuthBlocked(e) {
+  if (ctx.isAuthGateOpen && ctx.isAuthGateOpen()) return true;
+  const t = e && e.target;
+  const ae = typeof document !== 'undefined' ? document.activeElement : null;
+  const isField = (el) => !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable));
+  return isField(t) || isField(ae);
+}
 window.addEventListener('keydown', (e) => {
+  if (isTypingOrAuthBlocked(e)) return;
   if (keyMap[e.code]) { input[keyMap[e.code]] = true; e.preventDefault(); }
   if (e.code === 'Space') e.preventDefault();
   if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && ctx.isTutorialPaused && ctx.isTutorialPaused()) {
@@ -55,7 +63,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyG' && !e.repeat) toggleGod();
   if (e.code === 'KeyK' && !e.repeat) toggleNoAst();
 });
-window.addEventListener('keyup', (e) => { if (keyMap[e.code]) { input[keyMap[e.code]] = false; e.preventDefault(); } });
+window.addEventListener('keyup', (e) => {
+  if (isTypingOrAuthBlocked(e)) return;
+  if (keyMap[e.code]) { input[keyMap[e.code]] = false; e.preventDefault(); }
+});
 
 // toque: arrastar = joystick analógico sobre a casca; mouse: clique atira
 let drag = null;
@@ -626,6 +637,11 @@ window.addEventListener('gamepaddisconnected', (e) => {
 });
 
 function pollPad() {
+  if (ctx.isAuthGateOpen && ctx.isAuthGateOpen()) {
+    zeroPadState();
+    clearPadActiveVisuals();
+    return;
+  }
   const g = findActiveGamepad(safeGetGamepads());
   if (!g) {
     if (pad.connected) {

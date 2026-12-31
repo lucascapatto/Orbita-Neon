@@ -69,6 +69,7 @@ import { Sound } from './audio.js';
 import { createRenderer, webglAvailable, gpuFail } from './renderer.js';
 import { createEntities } from './entities.js';
 import { createInput } from './input.js';
+import { createAuthManager } from './auth.js';
 
 const T = window.THREE;
 
@@ -79,6 +80,7 @@ const T = window.THREE;
   }
 
   const ctx = {};
+  let authMgr = null;
 
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -913,7 +915,7 @@ function setMode(mode) {
   document.body.classList.toggle('paused', mode === 'paused');
   document.body.classList.toggle('tutorial', !!state.tutorial && (mode === 'playing' || mode === 'paused'));
   ui.hud.classList.toggle('off', mode === 'menu' || mode === 'over' || mode === 'victory' || mode === 'intro');
-  ui.menu.classList.toggle('hidden', mode !== 'menu');
+  ui.menu.classList.toggle('hidden', mode !== 'menu' || !!(authMgr && authMgr.isOpen()));
   ui.pause.classList.toggle('hidden', mode !== 'paused');
   { const pb = document.getElementById('pauseBtn'); if (pb) pb.textContent = mode === 'paused' ? '▶' : 'II'; }
   ui.over.classList.toggle('hidden', mode !== 'over');
@@ -1684,6 +1686,9 @@ function gameOver(kind) {                       // 'dead' (padrão) | 'win' | 't
   if (state.score > state.best) {
     state.best = state.score;
     try { localStorage.setItem('horizonte_best', String(state.best)); } catch (e) {}
+  }
+  if (authMgr && !state.tutorial) {
+    authMgr.recordMatchResult({ score: state.score, timeSec: state.run, isTutorial: false });
   }
   ui.finalScore.textContent = fmtScore(state.score);
   ui.finalMass.textContent = Math.round(clamp(state.score / MAX_SCORE, 0, 1) * 100) + '%';
@@ -3105,6 +3110,7 @@ function update(dt) {
     addShake,
     advanceTutorialStep,
     isTutorialPaused,
+    isAuthGateOpen: () => !!(authMgr && authMgr.isOpen()),
     astRadius,
     astRate,
     bossState,
@@ -3364,7 +3370,7 @@ function tryAutoFullscreen() {
 }
 
 /* ---------- botões e feedback audiovisual de UI (v19) ---------- */
-const UI_BTN_SEL = '.btn, #pauseOpts > button, #utils button, #devPanel button, #tutorialBar button, #tutCard button';
+const UI_BTN_SEL = '.btn:not([data-ui="manual"]), #authGate button:not([data-ui="manual"]), #pauseOpts > button, #utils button, #devPanel button, #tutorialBar button, #tutCard button';
 const _uiFlashTimers = new WeakMap();
 function triggerUiFx(el, kind) {
   const k = kind || 'click';
@@ -3471,6 +3477,60 @@ ui.muteBtn.addEventListener('click', toggleMute);
 { const pb = document.getElementById('pauseBtn'); if (pb) pb.addEventListener('click', () => { togglePause(); pb.blur(); }); }
 document.addEventListener('visibilitychange', () => { if (document.hidden && state.mode === 'playing') setMode('paused'); });
 
+/* ---------- autenticação e perfil de piloto (v22) ---------- */
+function syncPilotChip(prof) {
+  const chip = document.getElementById('pilotChip');
+  if (!chip) return;
+  if (!prof) {
+    chip.textContent = 'PILOTO · CONVIDADO';
+    return;
+  }
+  const sym = prof.gender === 'F' ? '♀' : '♂';
+  const name = String(prof.displayName || 'PILOTO').toUpperCase();
+  chip.textContent = `${sym} ${name}`;
+}
+authMgr = createAuthManager({
+  Sound,
+  triggerUiFx,
+  onSessionReady(prof) {
+    if (prof && prof.mode === 'firebase') {
+      state.best = Math.max(0, Number(prof.bestScore) || 0);
+    } else if (prof) {
+      state.best = Math.max(state.best, Number(prof.bestScore) || 0);
+    }
+    ui.bestMenu.textContent = fmtScore(state.best);
+    syncPilotChip(prof);
+    setMode('menu');
+  },
+  onProfileSync(prof) {
+    if (prof) {
+      state.best = Math.max(state.best, Number(prof.bestScore) || 0);
+      ui.bestMenu.textContent = fmtScore(state.best);
+      syncPilotChip(prof);
+    }
+  },
+  onSignOut() {
+    stopTutorialGuide();
+    state.tutorial = false;
+    ctx.setCfg(false);
+    syncPilotChip(null);
+    setMode('menu');
+  },
+});
+{
+  const ml = document.getElementById('menuLogoutBtn');
+  if (ml) ml.addEventListener('click', () => { ml.blur(); authMgr.signOutSession(); });
+  const cl = document.getElementById('cfgLogoutBtn');
+  if (cl) cl.addEventListener('click', () => {
+    cl.blur();
+    const cp = document.getElementById('cfgPanel');
+    const cb = document.getElementById('cfgBtn');
+    if (cp) cp.classList.remove('on');
+    if (cb) cb.setAttribute('aria-expanded', 'false');
+    authMgr.signOutSession();
+  });
+}
+
 /* ---------- inicialização ---------- */
 state.kills = 0;
 spawnInitialField();                                      // o campo da tela inicial é o mesmo que a partida usa
@@ -3496,6 +3556,7 @@ window.__HORIZONTE__ = {
   getDiffDustCount: ctx.getDiffDustCount, diffShellMesh: ctx.diffShellMesh, DIFF_SHELL_CFG,
   BH_ZONE_CFG, disk: ctx.disk, photonRing: ctx.photonRing, bhFatalR, bhCritR,
   cockpitGroup: ctx.ship.userData.cockpitGroup, pilotAnchor: ctx.ship.userData.pilotAnchor,
+  auth: authMgr,
   getOffscreenNear3: () => _offAst3,
   get particleCount() { return ctx.getParticleCount(); },
   get grainCount() { return ctx.getGrainCount(); },

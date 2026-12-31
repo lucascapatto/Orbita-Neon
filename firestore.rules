@@ -1,0 +1,92 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection /players/{userId} (ID: Firebase Auth UID) -> fields:
+//   - email: string (required, immutable, valid email, size <= 254; stored only as private profile data, never used for ACLs/lookups)
+//   - displayName: string (required, immutable, trimmed, size 2..40)
+//   - gender: string (required, immutable, enum 'M' | 'F')
+//   - bestScore: int (required, 0..999999, 0 on create, non-decreasing on update)
+//   - bestTime: int (required, 0..3600, 0 on create, non-decreasing on update)
+//   - createdAt: timestamp (required, immutable, equals request.time on create)
+//   - lastLoginAt: timestamp (required, equals request.time on create and update)
+//
+// Access Matrix:
+// Collection /players/{userId}:
+//   - get: owner only (request.auth.uid == userId)
+//   - list: denied (prevents email PII enumeration)
+//   - create: owner only, valid schema, bestScore == 0, bestTime == 0, createdAt == request.time, lastLoginAt == request.time
+//   - update: owner only, valid schema, only ['bestScore', 'bestTime', 'lastLoginAt'] may change, immutable fields unchanged, monotonic bestScore/bestTime, lastLoginAt == request.time
+//   - delete: denied (prevents delete-and-recreate bypass of createdAt immutability and score monotonicity)
+// All other paths: denied by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isValidPlayer(data) {
+      return hasRequiredFields(data, ['email', 'displayName', 'gender', 'bestScore', 'bestTime', 'createdAt', 'lastLoginAt'])
+        && hasOnlyAllowedFields(data, ['email', 'displayName', 'gender', 'bestScore', 'bestTime', 'createdAt', 'lastLoginAt'])
+        && isValidEmail(data.email)
+        && data.displayName is string
+        && data.displayName == data.displayName.trim()
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 40
+        && data.gender in ['M', 'F']
+        && data.bestScore is int
+        && data.bestScore >= 0
+        && data.bestScore <= 999999
+        && data.bestTime is int
+        && data.bestTime >= 0
+        && data.bestTime <= 3600
+        && data.createdAt is timestamp
+        && data.lastLoginAt is timestamp;
+    }
+
+    match /players/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidPlayer(request.resource.data)
+        && request.resource.data.bestScore == 0
+        && request.resource.data.bestTime == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastLoginAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidPlayer(request.resource.data)
+        && areImmutableFieldsUnchanged(['email', 'displayName', 'gender', 'createdAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bestScore', 'bestTime', 'lastLoginAt'])
+        && request.resource.data.bestScore >= resource.data.bestScore
+        && request.resource.data.bestTime >= resource.data.bestTime
+        && request.resource.data.lastLoginAt == request.time;
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

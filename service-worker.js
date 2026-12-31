@@ -1,7 +1,7 @@
 // Órbita Neon — Service Worker offline-first (Fase 4: PWA / TWA)
 // Pré-carrega todos os módulos, estilos, Three.js local, áudios e ícones para execução 100% offline.
 
-const CACHE_NAME = 'orbita-neon-v21';
+const CACHE_NAME = 'orbita-neon-v22';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,8 @@ const PRECACHE_ASSETS = [
   './vendor/three.min.js',
   './src/config.js',
   './src/audio.js',
+  './src/firebase-config.js',
+  './src/auth.js',
   './src/renderer.js',
   './src/entities.js',
   './src/input.js',
@@ -57,8 +59,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  // Digital Asset Links (TWA) deve sempre consultar a rede, fora do cache do SW
-  if (url.pathname.startsWith('/.well-known/')) return;
+  // Digital Asset Links (TWA) e endpoints /api/ devem sempre consultar a rede, fora do cache do SW
+  if (url.pathname.startsWith('/.well-known/') || url.pathname.startsWith('/api/')) return;
 
   const isFreshCode =
     req.mode === 'navigate' ||

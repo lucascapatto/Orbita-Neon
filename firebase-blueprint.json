@@ -1,0 +1,63 @@
+{
+  "entities": {
+    "Player": {
+      "title": "Jogador (Órbita Neon)",
+      "description": "Perfil privado do jogador autenticado por e-mail/senha, incluindo escolha de piloto e recordes pessoais.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "E-mail do jogador informado no cadastro (imutável, nunca usado em ACL ou lookup).",
+          "maxLength": 254,
+          "pattern": "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nome ou apelido do piloto exibido na interface (sem espaços nas extremidades, imutável após criação).",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "gender": {
+          "type": "string",
+          "description": "Avatar/piloto escolhido: M (Masculino) ou F (Feminino) (imutável após criação).",
+          "enum": ["M", "F"]
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Melhor pontuação inteira registrada em partidas fora do Tutorial (monotônica crescente).",
+          "minimum": 0,
+          "maximum": 999999
+        },
+        "bestTime": {
+          "type": "integer",
+          "description": "Maior tempo inteiro sobrevivido em segundos em partidas fora do Tutorial (monotônico crescente).",
+          "minimum": 0,
+          "maximum": 3600
+        },
+        "createdAt": {
+          "type": "timestamp",
+          "description": "Data/hora de criação do perfil no servidor (request.time, imutável)."
+        },
+        "lastLoginAt": {
+          "type": "timestamp",
+          "description": "Data/hora do último login ou sincronização de recorde no servidor (request.time)."
+        }
+      },
+      "required": [
+        "email",
+        "displayName",
+        "gender",
+        "bestScore",
+        "bestTime",
+        "createdAt",
+        "lastLoginAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/players/{userId}": {
+      "schema": "Player",
+      "description": "Documento privado de cada jogador autenticado, acessível somente pelo próprio UID."
+    }
+  }
+}

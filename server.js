@@ -219,6 +219,30 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Detecta presença de avatares opcionais (pilot_m.webp / pilot_f.webp) sem 404 no cliente
+  if (url.pathname === '/api/avatars') {
+    const avatarsDir = path.join(ROOT_DIR, 'assets', 'avatars');
+    const payload = Buffer.from(
+      JSON.stringify({
+        M: fs.existsSync(path.join(avatarsDir, 'pilot_m.webp')),
+        F: fs.existsSync(path.join(avatarsDir, 'pilot_f.webp')),
+      }),
+      'utf8'
+    );
+    res.writeHead(200, {
+      ...baseHeaders(),
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'Content-Length': String(payload.length),
+    });
+    if (isHead) {
+      res.end();
+      return;
+    }
+    res.end(payload);
+    return;
+  }
+
   const resolved = resolveAllowedFile(url.pathname);
   if (!resolved) {
     sendText(res, 404, 'Not Found', { 'Cache-Control': 'no-store' }, isHead);

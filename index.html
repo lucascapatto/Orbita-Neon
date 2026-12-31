@@ -147,6 +147,7 @@
   <div id="pauseOpts">
     <button id="fsBtn" type="button" aria-pressed="false" title="Alternar tela cheia" data-ui="click">⛶ TELA CHEIA</button>
   </div>
+  <button id="cfgLogoutBtn" class="btn btn-cancel cfg-logout" type="button" data-ui="cancel">SAIR DA CONTA</button>
   <button id="cfgClose" class="btn btn-cancel cfg-close" type="button" data-ui="cancel">FECHAR</button>
 </div>
 <div id="helpPanel">
@@ -177,8 +178,78 @@
   </div>
 </div>
 
+<!-- auth gate overlay (v22) -->
+<div id="authGate" class="overlay" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <div class="sheet auth-sheet">
+    <div class="badge">ACESSO DE PILOTO</div>
+    <h1 class="title" id="authTitle">ÓRBITA NEON</h1>
+    <p class="sub">IDENTIFICAÇÃO ORBITAL</p>
+    <div class="auth-tabs" role="tablist" aria-label="Modo de acesso">
+      <button type="button" id="authTabLogin" class="auth-tab" role="tab" aria-selected="true" data-ui="click">Entrar</button>
+      <button type="button" id="authTabRegister" class="auth-tab" role="tab" aria-selected="false" data-ui="click">Criar conta</button>
+    </div>
+    <form id="authForm" class="auth-form" novalidate>
+      <div class="auth-grid">
+        <div class="auth-field">
+          <label for="authEmail">E-MAIL</label>
+          <input id="authEmail" class="auth-input" type="email" autocomplete="email" maxlength="254" placeholder="piloto@orbita.space" required>
+        </div>
+        <div class="auth-field">
+          <label for="authPass">SENHA</label>
+          <input id="authPass" class="auth-input" type="password" autocomplete="current-password" maxlength="128" placeholder="mínimo 6 caracteres" required>
+        </div>
+      </div>
+      <div id="authRegFields" class="hidden">
+        <div class="auth-field">
+          <label for="authName">APELIDO DO PILOTO</label>
+          <input id="authName" class="auth-input" type="text" autocomplete="nickname" maxlength="40" placeholder="ex.: Vega">
+        </div>
+        <div>
+          <span class="pilot-picker-label">PILOTO</span>
+          <div class="pilot-picker" role="radiogroup" aria-label="Escolha o piloto">
+            <button type="button" id="pilotBtnM" class="pilot-card is-active" data-gender="M" aria-pressed="true" data-ui="click">
+              <span class="pilot-avatar">
+                <img class="pilot-img hidden" data-src="./assets/avatars/pilot_m.webp" alt="Piloto Masculino">
+                <svg class="pilot-svg" viewBox="0 0 40 40" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="20" cy="14" r="6.2"/>
+                  <path d="M14.2 13.5c2.2-2.6 9.4-2.6 11.6 0"/>
+                  <path d="M9 34c1.2-6.8 5.2-10.2 11-10.2s9.8 3.4 11 10.2"/>
+                  <path d="M14 27h12"/>
+                </svg>
+              </span>
+              <span class="pilot-label">MASCULINO</span>
+            </button>
+            <button type="button" id="pilotBtnF" class="pilot-card" data-gender="F" aria-pressed="false" data-ui="click">
+              <span class="pilot-avatar">
+                <img class="pilot-img hidden" data-src="./assets/avatars/pilot_f.webp" alt="Piloto Feminino">
+                <svg class="pilot-svg" viewBox="0 0 40 40" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12.5 18c-.3-7.6 3.5-11.2 7.5-11.2s7.8 3.6 7.5 11.2"/>
+                  <circle cx="20" cy="14.2" r="5.6"/>
+                  <path d="M14.6 13.6c2.1-2.1 8.7-2.1 10.8 0"/>
+                  <path d="M10 34c1.1-6.5 4.8-9.8 10-9.8s8.9 3.3 10 9.8"/>
+                  <path d="M15.5 27.5l4.5 2.5 4.5-2.5"/>
+                </svg>
+              </span>
+              <span class="pilot-label">FEMININO</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div id="authMsg" class="auth-msg" role="alert" aria-live="polite"></div>
+      <button type="submit" id="authSubmitBtn" class="btn btn-start auth-submit" data-ui="manual">Entrar</button>
+    </form>
+    <div class="auth-guest-wrap">
+      <button type="button" id="authGuestToggleBtn" class="btn ghost auth-guest-toggle" aria-expanded="false" data-ui="click">Acesso convidado / PIN</button>
+      <div id="authGuestBox" class="auth-guest-box hidden">
+        <input id="authPinInput" class="auth-input auth-pin" type="text" inputmode="numeric" maxlength="8" placeholder="PIN 2027 (opcional)" aria-label="PIN de acesso convidado">
+        <button type="button" id="authGuestBtn" class="btn auth-guest-go" data-ui="manual">Entrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- start overlay -->
-<div id="menu" class="overlay">
+<div id="menu" class="overlay hidden">
   <div class="sheet">
     <div class="badge">MISSÃO ORBITAL</div>
     <h1 class="title">ÓRBITA NEON</h1>
@@ -189,6 +260,10 @@
       <button class="btn ghost" id="infoBtn" data-ui="click">Como jogar</button>
     </div>
     <div class="best">RECORDE&nbsp;&nbsp;<b id="bestMenu">000000</b></div>
+    <div class="pilot-bar" id="pilotBar">
+      <span id="pilotChip" class="pilot-chip">PILOTO · CONVIDADO</span>
+      <button type="button" id="menuLogoutBtn" class="btn btn-cancel auth-logout-mini" data-ui="cancel">Sair</button>
+    </div>
     <p style="margin:14px 0 0;font-size:11px;opacity:.65">© 2026 Lucas Capatto. Todos os direitos reservados.</p>
   </div>
 </div>

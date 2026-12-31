@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyC56dMzQt2WMkdKhzNCDbBYmPiQOH82nIY",
+  "appId": "1:193036501144:web:b33269e14376e5d07250ed",
+  "authDomain": "orbitaneon-prod-2026.firebaseapp.com",
+  "messagingSenderId": "193036501144",
+  "projectId": "orbitaneon-prod-2026",
+  "projectNumber": "193036501144",
+  "storageBucket": "orbitaneon-prod-2026.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "orbitaneon-db"
+}

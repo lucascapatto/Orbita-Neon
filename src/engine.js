@@ -286,6 +286,31 @@ function camPose(psi, Rs, dir, head, fov, outPos, outTgt, outUp, zoom, shipPos) 
 }
 const _d0 = new T.Vector3(Math.cos(0.75), 0, Math.sin(0.75));
 const _h0 = new T.Vector3(0, 0, 1);
+const _spawnD = _d0.clone();
+const _spawnH = _h0.clone();
+// Atualiza o ponto/rumo base de spawn: P1/Solo/Tutorial em 0° e P2 em 180° (lado oposto no mesmo plano orbital)
+function updateSpawnBasis() {
+  const isP2 = !!(mpMgr && mpMgr.isInMatch() && mpMgr.getState().mySlot === 'P2');
+  if (isP2) {
+    _spawnD.copy(_d0).negate();
+    _spawnH.copy(_h0).negate();
+  } else {
+    _spawnD.copy(_d0);
+    _spawnH.copy(_h0);
+  }
+}
+// Aplica as cores reais de equipe: P1/Solo/Tutorial = Azul, P2 = Vermelho
+function syncArenaTeamPalettes() {
+  if (!ctx.applyShipTeamPalette || !ctx.ship) return;
+  if (!(mpMgr && mpMgr.isInMatch())) {
+    ctx.applyShipTeamPalette(ctx.ship, 'blue');
+    if (ctx.remoteShip) ctx.applyShipTeamPalette(ctx.remoteShip, 'red');
+    return;
+  }
+  const isP2 = mpMgr.getState().mySlot === 'P2';
+  ctx.applyShipTeamPalette(ctx.ship, isP2 ? 'red' : 'blue');
+  if (ctx.remoteShip) ctx.applyShipTeamPalette(ctx.remoteShip, isP2 ? 'blue' : 'red');
+}
 const shipState = {
   dir: _d0.clone(),          // posição sobre a casca (direção unitária)
   head: _h0.clone(),         // rumo de voo (tangente unitária sobre a casca)
@@ -668,7 +693,7 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 const _ca = new T.Vector3(), _cb = new T.Vector3(), _cf = new T.Vector3(), _cu = new T.Vector3(), _cq = new T.Quaternion(), _cz = new T.Vector3(0, 0, 1);
 function introPath(p, out) {               // vem de trás e de fora e termina mergulhando reto para o centro, na velocidade de cruzeiro
   const Rs = shellR(), vT = SPD_CRUISE * speedF(state.R) * Rs * 4.2, q = 1 - p;
-  return out.copy(_d0).multiplyScalar(Rs * START_SHELL + (vT + 6) * Math.pow(q, 2.4)).addScaledVector(_h0, -22 * q * q * q * q * q);
+  return out.copy(_spawnD).multiplyScalar(Rs * START_SHELL + (vT + 6) * Math.pow(q, 2.4)).addScaledVector(_spawnH, -22 * q * q * q * q * q);
 }
 const _dn = new T.Vector3(), _dt = new T.Vector3(), _ds = new T.Vector3();
 function deathFrame(t) {                   // espiral: começa na velocidade da nave e acelera até o horizonte
@@ -730,8 +755,8 @@ function sceneShip(dt) {
     const p = clamp(state.introT / INTRO_T, 0, 1);
     introPath(p, ctx.ship.position);
     introPath(Math.min(1, p + 0.01), _ca).sub(introPath(Math.max(0, p - 0.01), _cb)).normalize();
-    _fm.makeBasis(_cf.crossVectors(_d0, _h0), _d0, _h0);
-    ctx.ship.quaternion.setFromRotationMatrix(_fm).premultiply(_cq.setFromUnitVectors(_h0, _ca));
+    _fm.makeBasis(_cf.crossVectors(_spawnD, _spawnH), _spawnD, _spawnH);
+    ctx.ship.quaternion.setFromRotationMatrix(_fm).premultiply(_cq.setFromUnitVectors(_spawnH, _ca));
     ctx.ship.quaternion.multiply(_cq.setFromAxisAngle(_cz, Math.PI * 2 * smooth(0.12, 0.68, p)));   // tonneau
     ctx.ship.visible = true;
   } else if (state.mode === 'victory') {
@@ -780,7 +805,7 @@ function sceneCam() {
     const p = clamp(state.introT / INTRO_T, 0, 1), e = smooth(0, 1, p), far = 1 + 1.1 * (1 - e);   // e suaviza início e fim
     // câmera presa à direção do voo (sem acompanhar o tonneau): termina igual à câmera de jogo
     introPath(Math.min(1, p + 0.002), _cf).sub(introPath(Math.max(0, p - 0.002), _cu)).normalize();
-    _cu.copy(_d0).applyQuaternion(_cq.setFromUnitVectors(_h0, _cf));
+    _cu.copy(_spawnD).applyQuaternion(_cq.setFromUnitVectors(_spawnH, _cf));
     _ca.copy(_cf).multiplyScalar(-5.2 * k).addScaledVector(_cu, 1.5 * k).multiplyScalar(far).applyAxisAngle(_cu, 2.3 * (1 - e));
     camPos.copy(P).add(_ca);
     camTarget.copy(P).addScaledVector(_cf, 6 * k * smooth(0.35, 1, p)).addScaledVector(_cu, -1.3 * k * smooth(0.35, 1, p));
@@ -994,6 +1019,8 @@ function startGameFaded() {                   // sai da tela inicial / do result
   state.tutorial = false;
   Sound.init();                               // o clique no botão libera o áudio antes de escurecer
   fadeToBlack(420, () => {
+    updateSpawnBasis();
+    syncArenaTeamPalettes();
     startGame();
     requestAnimationFrame(() => { curtainTo(0, 720); startFadeBusy = false; });
   });
@@ -1005,6 +1032,8 @@ function startTutorialFaded() {
   Sound.init();
   fadeToBlack(360, () => {
     Sound.setDrone(1);
+    updateSpawnBasis();
+    syncArenaTeamPalettes();
     resetGame();
     state.tutorial = true;
     endIntro();
@@ -1032,6 +1061,8 @@ function exitTutorialTakeover() {
 function returnToMenu() {
   stopTutorialGuide();
   if (mpMgr && mpMgr.isInRoom()) mpMgr.leaveRoom(true);
+  updateSpawnBasis();
+  syncArenaTeamPalettes();
   state.tutorial = false;
   shipState.attackOn = false;
   shipState.lockT = null;
@@ -1652,11 +1683,15 @@ function resetGame() {
   state.nitroHeat = 0; state.nitroHeatHold = 0;
   state.heat = 0; state.heatHold = 0; state.overheat = false; ctx.input.burst = false; ctx.input.lever = 0; { const kn = document.getElementById('leverKnob'); if (kn) kn.style.top = '90%'; }
   ctx.missiles.forEach((m) => { m.alive = false; m.target = null; m.obj.visible = false; });
-  shipState.dir.copy(_d0); shipState.head.copy(_h0); shipState.face.copy(_h0); shipState.vel = SPD_CRUISE * speedF(state.R); shipState.alt = START_SHELL; shipState.pitch = 0; bossState.alt = 1;
+  updateSpawnBasis();
+  syncArenaTeamPalettes();
+  if (ctx.remoteShip) ctx.remoteShip.visible = false;
+  shipState.dir.copy(_spawnD); shipState.head.copy(_spawnH); shipState.face.copy(_spawnH); shipState.vel = SPD_CRUISE * speedF(state.R); shipState.alt = START_SHELL; shipState.pitch = 0; bossState.alt = 1;
   syncFree();
   shipState.diffSide = 0; shipState.diffCrossed = false; shipState.diffFx = 0;
   bossState.diffSide = 0; bossState.diffCrossed = false; bossState.diffFx = 0;
   shipState.aimT = 0; shipState.bank = 0; shipState.fall = 0; shipState.alive = true;
+  introPath(0, ctx.ship.position);
   ctx.ship.visible = true;
   ctx.shipPxEl.style.display = 'none';
   ctx.ship.scale.setScalar(SHIP_SCALE * view.obj * wscale());
@@ -1684,23 +1719,20 @@ function startGame() {
   state.fade = 0.0;                  // sem fade: o campo e a chegada da nave já aparecem
 }
 
-// fim da largada: a nave encosta na casca no ponto/rumo iniciais e o jogador assume o controle
+// fim da largada: a nave encosta na casca no ponto/rumo iniciais (0° para P1/Solo, 180° para P2) e o jogador assume o controle
 function endIntro() {
-  shipState.dir.copy(_d0); shipState.head.copy(_h0); shipState.face.copy(_h0);
-  if (mpMgr && mpMgr.isInMatch() && mpMgr.getState().mySlot === 'P2') {
-    const _side = _v3c.crossVectors(_h0, _d0).normalize();
-    shipState.dir.addScaledVector(_side, 0.24).normalize();
-    shipState.head.addScaledVector(shipState.dir, -shipState.head.dot(shipState.dir)).normalize();
-    shipState.face.copy(shipState.head);
-  }
+  updateSpawnBasis();
+  shipState.dir.copy(_spawnD); shipState.head.copy(_spawnH); shipState.face.copy(_spawnH);
   shipState.bank = 0; shipState.vel = 0;   // a partida começa parada, de frente para o buraco negro
   shipState.alt = START_SHELL; syncFree();
   // entrega a nave com o bico apontado para o centro do buraco negro
   const s = shipState;
-  s.q.premultiply(_fq.setFromUnitVectors(_h0, _fn.copy(s.dir).negate())).normalize();
+  s.q.premultiply(_fq.setFromUnitVectors(_spawnH, _fn.copy(s.dir).negate())).normalize();
   s.camQ.copy(s.q);
   s.fwd.copy(s.dir).negate(); s.up.copy(s.head);
   s.velocity.copy(s.fwd).multiplyScalar(s.vel * shellR());
+  ctx.ship.position.copy(s.pos);
+  ctx.ship.quaternion.copy(s.q);
   setMode('playing');
 }
 
@@ -2238,7 +2270,9 @@ function drawAim(dt, playing) {
     const rTgt = (isLocked ? 21 : 19) * u;
     const pipCol = onTarget ? '#5dff8a' : (lr.inRange ? '#48d8ff' : '#8a93ad');
     const tgtCol = isLocked
-      ? ((activeTarget.isBoss || activeTarget.isRemote) ? '#ff4d5e' : '#5dff8a')
+      ? (activeTarget.isRemote
+        ? (ctx.remoteShip && ctx.remoteShip.userData.team === 'blue' ? '#00f0ff' : '#ff4d5e')
+        : (activeTarget.isBoss ? '#ff4d5e' : '#5dff8a'))
       : (lr.inRange ? '#ff5a6a' : '#8a93ad');
 
     // Sensores extras do piloto automático (sem duplicar círculo do PIP)
@@ -2502,10 +2536,14 @@ function drawAim(dt, playing) {
     chA.visible = true; chA.x = ex; chA.y = ey; chA.angle = ang; chA.dist = distA; chA.stroke = lwA;
   }
 
-  // 5c) Adversário Multiplayer Arena PvP 2P: marcador holográfico ou chevron em "V" vermelho neon
+  // 5c) Adversário Multiplayer Arena PvP 2P: marcador holográfico ou chevron em "V" na cor real (P1 Azul/Ciano, P2 Vermelho)
   if (playing && mpMgr && mpMgr.isInMatch() && ctx.remoteShip && ctx.remoteShip.visible) {
     const peer = mpMgr.getPeer();
     const label = peer.slot || (mpMgr.getState().mySlot === 'P1' ? 'P2' : 'P1');
+    const peerIsBlue = ctx.remoteShip.userData.team === 'blue' || label === 'P1';
+    const pCol = peerIsBlue ? '#00f0ff' : '#ff3b5c';
+    const pTxtIn = peerIsBlue ? '#d8fbff' : '#ffd6de';
+    const pTxtOut = peerIsBlue ? '#8cf5ff' : '#ff8fa3';
     _arrP.copy(ctx.remoteShip.position);
     _arrV.copy(_arrP).applyMatrix4(ctx.camera.matrixWorldInverse);
     _arrN.copy(_arrP).project(ctx.camera);
@@ -2518,9 +2556,9 @@ function drawAim(dt, playing) {
       const px = (_arrN.x + 1) * 0.5 * W;
       const py = (1 - _arrN.y) * 0.5 * H;
       const dr = 10 * u;
-      g.strokeStyle = '#ff3b5c';
+      g.strokeStyle = pCol;
       g.lineWidth = 1.9 * u;
-      g.shadowColor = '#ff3b5c';
+      g.shadowColor = pCol;
       g.shadowBlur = 9;
       g.beginPath();
       g.moveTo(px, py - dr);
@@ -2529,7 +2567,7 @@ function drawAim(dt, playing) {
       g.lineTo(px - dr, py);
       g.closePath();
       g.stroke();
-      g.fillStyle = '#ffd6de';
+      g.fillStyle = pTxtIn;
       g.fillText(label, px, Math.max(padTop + 10 * u, py - dr - 9 * u));
     } else {
       let sx = _arrV.x, sy = -_arrV.y;
@@ -2538,9 +2576,9 @@ function drawAim(dt, playing) {
       const ca = Math.cos(ang), sa = Math.sin(ang);
       const ex = clamp(cxEdge + ca * rxEdge * 0.94, chPadL, W - chPadR);
       const ey = clamp(cyEdge + sa * ryEdge * 0.90, chPadTop, H - chPadBot);
-      drawChevronV(g, ex, ey, ang, 16 * u, 2.8 * u, '#ff3b5c', 10);
-      g.fillStyle = '#ff8fa3';
-      g.shadowColor = '#ff3b5c';
+      drawChevronV(g, ex, ey, ang, 16 * u, 2.8 * u, pCol, 10);
+      g.fillStyle = pTxtOut;
+      g.shadowColor = pCol;
       g.shadowBlur = 6;
       g.fillText(label, ex - ca * 18 * u, ey - sa * 18 * u);
     }
@@ -2775,10 +2813,10 @@ function update(dt) {
 
   // posição e orientação: +Y para fora da casca, +Z para a frente
   if (state.mode === 'intro') {
-    // largada: vem de trás/por baixo da câmera no mergulho de bico e manobra para a órbita da casca
+    // largada: vem de trás/por baixo da câmera no mergulho de bico e manobra para a órbita da casca (0° ou 180°)
     const ip = introState(clamp(state.introT / INTRO_T, 0, 1));
-    ctx._v1.copy(_d0).multiplyScalar(Math.cos(ip.phi)).addScaledVector(_h0, Math.sin(ip.phi));      // radial (fora)
-    _v3c.copy(_d0).multiplyScalar(-Math.sin(ip.phi)).addScaledVector(_h0, Math.cos(ip.phi));    // tangente do rumo
+    ctx._v1.copy(_spawnD).multiplyScalar(Math.cos(ip.phi)).addScaledVector(_spawnH, Math.sin(ip.phi));      // radial (fora)
+    _v3c.copy(_spawnD).multiplyScalar(-Math.sin(ip.phi)).addScaledVector(_spawnH, Math.cos(ip.phi));    // tangente do rumo
     ctx.ship.position.copy(ctx._v1).multiplyScalar(ip.r * Rs);
     const ci = Math.cos(state.introTh), si = Math.sin(state.introTh);
     _v3a.copy(_v3c).multiplyScalar(ci).addScaledVector(ctx._v1, -si);    // frente: da tangente para dentro (bico no buraco)
@@ -2837,6 +2875,10 @@ function update(dt) {
     const fwd = ctx._v2.set(0, 0, 1).applyQuaternion(ctx.ship.quaternion);
     const rightV = _v3a.set(1, 0, 0).applyQuaternion(ctx.ship.quaternion);
     const shS = ctx.ship.scale.x;
+    const isRedShip = ctx.ship.userData.team === 'red';
+    const exR = isRedShip ? 1.0 : 0.45;
+    const exG = isRedShip ? 0.36 : 0.85;
+    const exB = isRedShip ? 0.22 : 1.0;
     if (introOn ? introK > 0.01 : thr > 0.05) {
       const f = Math.min(1, thr);                     // 0..1 (o nitro passa de 1)
       const jit = 0.25 * shS;
@@ -2850,7 +2892,7 @@ function update(dt) {
           -fwd.x * introK * rnd(2, 5) * (0.35 + 0.65 * f) + rnd(-0.7, 0.7) * (0.35 + 0.65 * f),
           -fwd.y * introK * rnd(2, 5) * (0.35 + 0.65 * f) + rnd(-0.5, 0.5) * (0.35 + 0.65 * f),
           -fwd.z * introK * rnd(2, 5) * (0.35 + 0.65 * f) + rnd(-0.7, 0.7) * (0.35 + 0.65 * f),
-          rnd(0.25, 0.5) * (0.4 + 0.6 * f), rnd(0.9, 1.5) * (0.45 + 0.55 * f) * introK, 0.45, 0.85, 1.0, 0, 2.2);
+          rnd(0.25, 0.5) * (0.4 + 0.6 * f), rnd(0.9, 1.5) * (0.45 + 0.55 * f) * introK, exR, exG, exB, 0, 2.2);
       }
     }
   }
@@ -2891,6 +2933,7 @@ function update(dt) {
     _mpTxRef.nitro = state.nitro;
     _mpTxRef.score = state.score;
     _mpTxRef.firing = !!(ctx.input.fire || ctx.input.pointerFire || shipState.lockFiring);
+    _mpTxRef.inIntro = introOn;
     mpMgr.update(dt, performance.now(), _mpTxRef);
   }
 
@@ -2917,7 +2960,7 @@ function update(dt) {
     view.bhY = Math.min(view.bhYBase, 0.93 + rNdc * 0.5);
   }
   state.camPsi = damp(state.camPsi, camPsiFor(spdFrac), 3.2, dt);
-  const camRefPos = state.mode === 'intro' ? _v3c.copy(_d0).multiplyScalar(Rs) : ctx.ship.position;
+  const camRefPos = state.mode === 'intro' ? _v3c.copy(_spawnD).multiplyScalar(Rs) : ctx.ship.position;
   camPose(state.camPsi, Rs, ss.dir, ss.head, ctx.camera.fov, _cP, _cT, _cUp, wscale(), camRefPos);
   if ((state.mode === 'playing' || state.mode === 'paused')) {
     // a nave manobra primeiro e a câmera vem atrás (só visual: não interfere no voo)
@@ -3308,8 +3351,9 @@ function update(dt) {
   computeView();
   _h0.set(0, 0, 1).applyQuaternion(ctx.disk.quaternion);
   _h0.addScaledVector(_d0, -_h0.dot(_d0)).normalize();
-  shipState.head.copy(_h0);
-  shipState.face.copy(_h0);
+  updateSpawnBasis();
+  shipState.head.copy(_spawnH);
+  shipState.face.copy(_spawnH);
   createInput(ctx);
   ctx.canvas.addEventListener('wheel', (e) => {
     if (!state.camMode) return;
@@ -3689,6 +3733,8 @@ authMgr = createAuthManager({
     stopTutorialGuide();
     if (mpMgr && mpMgr.isInRoom()) mpMgr.leaveRoom(true);
     if (mpMgr && mpMgr.isModalOpen()) mpMgr.closeModal();
+    updateSpawnBasis();
+    syncArenaTeamPalettes();
     state.tutorial = false;
     ctx.setCfg(false);
     syncPilotChip(null);
@@ -3699,7 +3745,7 @@ authMgr = createAuthManager({
 /* ---------- Multiplayer 2P via WebSockets (v24) ---------- */
 const _mpTxRef = {
   ship: null, remoteShip: null, updatePlasmaExhaust: null,
-  drawS: 1, time: 0, vel: 0, hull: 100, nitro: 100, score: 0, firing: false,
+  drawS: 1, time: 0, vel: 0, hull: 100, nitro: 100, score: 0, firing: false, inIntro: false,
 };
 mpMgr = createMultiplayerManager({
   Sound,
@@ -3723,6 +3769,8 @@ mpMgr = createMultiplayerManager({
     if (againEl) { againEl.disabled = false; againEl.textContent = 'Revanche'; }
     if (ui.overMenuBtn) ui.overMenuBtn.classList.add('hidden');
     if (ui.overMpStatus) { ui.overMpStatus.classList.add('hidden'); ui.overMpStatus.textContent = ''; }
+    updateSpawnBasis();
+    syncArenaTeamPalettes();
     startGame();
     curtainTo(0, 420);
   },
@@ -3735,14 +3783,15 @@ mpMgr = createMultiplayerManager({
     }
     if (msg.ev === 'damage') {
       if (ctx.remoteShip && ctx.remoteShip.visible) {
-        ctx.spawnThermalFlash(ctx.remoteShip.position, 1.2 * wscale(), 0.78, 0xff4a38);
+        const peerFlash = ctx.remoteShip.userData.team === 'blue' ? 0x56d8ff : 0xff4a38;
+        ctx.spawnThermalFlash(ctx.remoteShip.position, 1.2 * wscale(), 0.78, peerFlash);
       }
       return;
     }
     if (msg.ev === 'gameover') {
       if (state.mode === 'playing' || state.mode === 'intro' || state.mode === 'paused') {
         if (ctx.remoteShip && ctx.remoteShip.visible) {
-          ctx.spawnRemoteExplosion(ctx.remoteShip.position, true);
+          ctx.spawnRemoteExplosion(ctx.remoteShip.position, true, ctx.remoteShip.userData.team);
           ctx.remoteShip.visible = false;
         }
         gameOver('mp_win');
@@ -3760,6 +3809,7 @@ mpMgr = createMultiplayerManager({
   },
   onPeerLeft(info) {
     if (ctx.remoteShip) ctx.remoteShip.visible = false;
+    syncArenaTeamPalettes();
     if (state.mode === 'playing') {
       toast('ADVERSÁRIO SAIU', info && info.disconnected ? 'CONEXÃO ENCERRADA' : 'SALA 1/2');
     } else if (state.mode === 'over' && ui.overMpStatus) {
@@ -3824,6 +3874,11 @@ window.__HORIZONTE__ = {
   bossBullets: ctx.bossBullets,
   spawnRemoteShot: ctx.spawnRemoteShot,
   spawnRemoteExplosion: ctx.spawnRemoteExplosion,
+  applyShipTeamPalette: ctx.applyShipTeamPalette,
+  syncArenaTeamPalettes,
+  getSpawnBasis: () => ({ d: _spawnD.clone(), h: _spawnH.clone(), d0: _d0.clone() }),
+  START_SHELL,
+  shellR,
   getOffscreenNear3: () => _offAst3,
   get particleCount() { return ctx.getParticleCount(); },
   get grainCount() { return ctx.getGrainCount(); },

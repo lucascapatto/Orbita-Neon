@@ -121,7 +121,7 @@ export function createMultiplayerManager({
       if (lastHudKey !== 'hidden') {
         lastHudKey = 'hidden';
         hudEl.classList.add('hidden');
-        hudEl.classList.remove('mp-pvp');
+        hudEl.classList.remove('mp-pvp', 'mp-peer-blue');
       }
       return;
     }
@@ -136,6 +136,7 @@ export function createMultiplayerManager({
       hudEl.textContent = txt;
       hudEl.classList.remove('hidden');
       hudEl.classList.add('mp-pvp');
+      hudEl.classList.toggle('mp-peer-blue', pSlot === 'P1');
     }
   }
 

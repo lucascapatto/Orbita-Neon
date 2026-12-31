@@ -487,8 +487,38 @@ function updatePlasmaExhaust(grp, time, thrust, nitroOn, dt) {
   ou.uNitro.value = cu.uNitro.value = ex.smoothNitro;
 }
 
+// Paletas pré-definidas por equipe (P1/Solo/Tutorial = Azul/Ciano, P2 = Vermelho/Laranja)
+const SHIP_TEAM_PALETTES = {
+  blue: {
+    hull: 0x6b7888, hullEm: 0x0b1622,
+    wing: 0x566372, wingEm: 0x08111a,
+    plate: 0x44505e, accent: 0x7e8ea0, dark: 0x1b232c,
+    glow: 0x6fe6ff, nozzle: 0xb6f8ff,
+    glass: 0x091c2a, glassEm: 0x0b4a60,
+    line: 0x0c1116, frame: 0x8b9aa8,
+    dashGreen: 0x5dffb2, dashAmber: 0xffb84d,
+    spriteGlow: 0x6fdcff,
+    exCore: 0xcfffff, exMid: 0x1fdcff, exEdge: 0x0b3dff,
+    laser: 0xa8f0ff, flash: 0x56d8ff,
+  },
+  red: {
+    hull: 0xa62028, hullEm: 0x2a0508,
+    wing: 0x841820, wingEm: 0x200406,
+    plate: 0x68141a, accent: 0xb83840, dark: 0x2a080d,
+    glow: 0xff4a38, nozzle: 0xff9e7a,
+    glass: 0x240508, glassEm: 0x661010,
+    line: 0x2b0407, frame: 0xb05058,
+    dashGreen: 0xff7055, dashAmber: 0xffb347,
+    spriteGlow: 0xff3b3b,
+    exCore: 0xffeed2, exMid: 0xff422e, exEdge: 0x8f0a16,
+    laser: 0xff5a48, flash: 0xff4a38,
+  },
+};
+let localMissileMats = null;
+
 function buildShip(grp, glows, isBoss, isEnemy) {
   const enemy = !!isBoss || !!isEnemy;
+  const pal = enemy ? SHIP_TEAM_PALETTES.red : SHIP_TEAM_PALETTES.blue;
   // Materiais PBR procedurais com aparência de metal aeroespacial gasto (reutilizando texturas compartilhadas)
   const pbr = (color, extra) => new T.MeshStandardMaterial(Object.assign({
     color,
@@ -502,21 +532,21 @@ function buildShip(grp, glows, isBoss, isEnemy) {
     flatShading: true,
     side: T.DoubleSide,
   }, extra));
-  const hullHex = enemy ? 0xa62028 : 0x6b7888;
-  const glowHex = enemy ? 0xff4a38 : 0x6fe6ff;
+  const hullHex = pal.hull;
+  const glowHex = pal.glow;
   const hullMat = pbr(hullHex, {
     metalness: 0.86, roughness: 0.44, bumpScale: 0.016, envMapIntensity: 1.25,
-    emissive: enemy ? 0x2a0508 : 0x0b1622, emissiveIntensity: 0.45,
+    emissive: pal.hullEm, emissiveIntensity: 0.45,
   });
-  const wingMat = pbr(enemy ? 0x841820 : 0x566372, {
+  const wingMat = pbr(pal.wing, {
     metalness: 0.80, roughness: 0.50, bumpScale: 0.014, envMapIntensity: 1.15,
-    emissive: enemy ? 0x200406 : 0x08111a, emissiveIntensity: 0.42,
+    emissive: pal.wingEm, emissiveIntensity: 0.42,
   });
-  const plateMat = pbr(enemy ? 0x68141a : 0x44505e, {
+  const plateMat = pbr(pal.plate, {
     metalness: 0.90, roughness: 0.36, bumpScale: 0.015, envMapIntensity: 1.35,
   });
   const accentMat = new T.MeshStandardMaterial({
-    color: enemy ? 0xb83840 : 0x7e8ea0,
+    color: pal.accent,
     metalness: 0.92,
     roughness: 0.30,
     roughnessMap: shipPbrMaps.roughMap,
@@ -527,7 +557,7 @@ function buildShip(grp, glows, isBoss, isEnemy) {
     side: T.DoubleSide,
   });
   const darkMat = new T.MeshStandardMaterial({
-    color: enemy ? 0x2a080d : 0x1b232c,
+    color: pal.dark,
     metalness: 0.55,
     roughness: 0.68,
     bumpMap: shipPbrMaps.bumpMap,
@@ -537,22 +567,23 @@ function buildShip(grp, glows, isBoss, isEnemy) {
     side: T.DoubleSide,
   });
   const glowMat = new T.MeshBasicMaterial({ color: glowHex, side: T.DoubleSide });
-  const nozzleMat = new T.MeshBasicMaterial({ color: enemy ? 0xff9e7a : 0xb6f8ff, side: T.DoubleSide });
+  const nozzleMat = new T.MeshBasicMaterial({ color: pal.nozzle, side: T.DoubleSide });
   const glassMat = new T.MeshStandardMaterial({
-    color: enemy ? 0x240508 : 0x091c2a,
+    color: pal.glass,
     metalness: 0.92,
     roughness: 0.06,
     envMapIntensity: 1.85,
     transparent: true,
     opacity: 0.64,
-    emissive: enemy ? 0x661010 : 0x0b4a60,
+    emissive: pal.glassEm,
     emissiveIntensity: 0.35,
     flatShading: true,
     side: T.DoubleSide,
   });
-  const lineMat = new T.LineBasicMaterial({ color: enemy ? 0x2b0407 : 0x0c1116 });
-  const frameMat = new T.LineBasicMaterial({ color: enemy ? 0xb05058 : 0x8b9aa8 });
-  const glowCol = enemy ? 0xff3b3b : 0x6fdcff;
+  const lineMat = new T.LineBasicMaterial({ color: pal.line });
+  const frameMat = new T.LineBasicMaterial({ color: pal.frame });
+  const glowCol = pal.spriteGlow;
+  grp.userData.team = enemy ? 'red' : 'blue';
   grp.userData.hullColorHex = hullHex;
   grp.userData.glowColorHex = glowHex;
   const V = (x, y, z) => new T.Vector3(x, y, z);
@@ -801,9 +832,77 @@ function buildShip(grp, glows, isBoss, isEnemy) {
   const exhaust = makePlasmaExhaust(enemy);
   grp.add(exhaust.group);
   grp.userData.exhaust = exhaust;
+  grp.userData.teamMaterials = {
+    hullMat, wingMat, plateMat, accentMat, darkMat, glowMat, nozzleMat,
+    glassMat, lineMat, frameMat, dashGreenMat, dashAmberMat,
+    glowSprites: glows, exhaust,
+  };
 
   grp.scale.setScalar(SHIP_SCALE);
   return hullMat;
+}
+
+function applyShipTeamPalette(shipObj, team) {
+  if (!shipObj || !shipObj.userData) return;
+  const key = team === 'red' ? 'red' : 'blue';
+  const pal = SHIP_TEAM_PALETTES[key];
+  const tm = shipObj.userData.teamMaterials;
+  if (tm) {
+    tm.hullMat.color.setHex(pal.hull);
+    tm.hullMat.emissive.setHex(pal.hullEm);
+    tm.wingMat.color.setHex(pal.wing);
+    tm.wingMat.emissive.setHex(pal.wingEm);
+    tm.plateMat.color.setHex(pal.plate);
+    tm.accentMat.color.setHex(pal.accent);
+    tm.darkMat.color.setHex(pal.dark);
+    tm.glowMat.color.setHex(pal.glow);
+    tm.nozzleMat.color.setHex(pal.nozzle);
+    tm.glassMat.color.setHex(pal.glass);
+    tm.glassMat.emissive.setHex(pal.glassEm);
+    tm.lineMat.color.setHex(pal.line);
+    tm.frameMat.color.setHex(pal.frame);
+    tm.dashGreenMat.color.setHex(pal.dashGreen);
+    tm.dashAmberMat.color.setHex(pal.dashAmber);
+    if (Array.isArray(tm.glowSprites)) {
+      for (let i = 0; i < tm.glowSprites.length; i++) {
+        const sp = tm.glowSprites[i];
+        if (sp && sp.material && sp.material.color) sp.material.color.setHex(pal.spriteGlow);
+      }
+    }
+    if (tm.exhaust && tm.exhaust.outerMat && tm.exhaust.coreMat) {
+      const ou = tm.exhaust.outerMat.uniforms;
+      const cu = tm.exhaust.coreMat.uniforms;
+      ou.uCoreCol.value.setHex(pal.exCore);
+      ou.uMidCol.value.setHex(pal.exMid);
+      ou.uEdgeCol.value.setHex(pal.exEdge);
+      cu.uCoreCol.value.setHex(pal.exCore);
+      cu.uMidCol.value.setHex(pal.exMid);
+      cu.uEdgeCol.value.setHex(pal.exEdge);
+    }
+  }
+  shipObj.userData.team = key;
+  shipObj.userData.hullColorHex = pal.hull;
+  shipObj.userData.glowColorHex = pal.glow;
+
+  // Nave local também sincroniza cor dos lasers e mísseis locais
+  if (shipObj === ship) {
+    if (typeof bulletMat !== 'undefined' && bulletMat) {
+      bulletMat.color.setHex(pal.laser);
+    }
+    if (typeof bullets !== 'undefined' && Array.isArray(bullets)) {
+      for (let i = 0; i < bullets.length; i++) {
+        const bm = bullets[i] && bullets[i].mesh;
+        if (bm && bm.children[0] && bm.children[0].material && bm.children[0].material.color) {
+          bm.children[0].material.color.setHex(pal.laser);
+        }
+      }
+    }
+    if (localMissileMats) {
+      localMissileMats.mGlow.emissive.setHex(key === 'red' ? 0xff4a38 : 0x27c4e8);
+      localMissileMats.mFace.color.setHex(key === 'red' ? 0xffb090 : 0xb6f8ff);
+      if (localMissileMats.mGlow.color) localMissileMats.mGlow.color.setHex(key === 'red' ? 0x3e0a0e : 0x0a343e);
+    }
+  }
 }
 buildShip(ship, engineGlows, false);
 ctx.scene.add(ship);
@@ -2577,9 +2676,11 @@ for (let i = 0; i < BULLET_MAX; i++) {
 }
 let bulletCursor = 0;
 
-// tiros da nave inimiga (chefe do nível 5): visíveis em vermelho e percorrem a casca pela geodésica
+// tiros da nave inimiga (chefe do nível 5) e projéteis remotos Arena PvP (vermelho/laranja para P2/chefe, azul/ciano para P1)
 const bossBulletMat = new T.MeshBasicMaterial({ map: laserTex, color: 0xff5a48, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
 const bossSeekerMat = new T.MeshBasicMaterial({ map: laserTex, color: 0xffb347, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });   // tiro teleguiado: laranja
+const remoteBlueBulletMat = new T.MeshBasicMaterial({ map: laserTex, color: 0x66e8ff, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+const remoteBlueSeekerMat = new T.MeshBasicMaterial({ map: laserTex, color: 0x38d8ff, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
 const bossBullets = [];
 for (let i = 0; i < BOSS_BULLET_MAX; i++) {
   const m = new T.Mesh(bulletGeo, bossBulletMat);
@@ -2587,7 +2688,7 @@ for (let i = 0; i < BOSS_BULLET_MAX; i++) {
   boltGlow(m, 0xff5a48);
   ctx.scene.add(m);
   bossBullets.push({ mesh: m, pos: new T.Vector3(), vel: new T.Vector3(), range: 0, dir: new T.Vector3(1, 0, 0), velT: new T.Vector3(0, 0, 1), life: 0, alive: false,
-    homing: false, speed: 0.25, turn: 0, dmg: 14 });
+    homing: false, isRemote: false, team: 'red', speed: 0.25, turn: 0, dmg: 14 });
 }
 let bossBulletCursor = 0;
 const boltW = () => ctx.SPD_MAX * ctx.speedF(ctx.state.R) * BOLT_RATIO;   // velocidade do tiro sobre a casca (rad/s) — a mesma para os dois canhões, acompanhando a órbita
@@ -2601,6 +2702,7 @@ let missileCursor = 0;
   const mDark = new T.MeshStandardMaterial({ color: 0x1a2129, metalness: 0.5, roughness: 0.55, flatShading: true, side: T.DoubleSide });
   const mGlow = new T.MeshStandardMaterial({ color: 0x0a343e, emissive: 0x27c4e8, emissiveIntensity: 1.7, roughness: 0.35, metalness: 0.1, side: T.DoubleSide });
   const mFace = new T.MeshBasicMaterial({ color: 0xb6f8ff });
+  localMissileMats = { mGlow, mFace };
   const mHullGeo = shipLoftGeo([
     { z: 0.60, ring: [[0, 0.006], [0.007, 0.004], [0.013, 0.0], [0, -0.006]] },
     { z: 0.46, ring: [[0, 0.024], [0.040, 0.018], [0.068, 0.0], [0, -0.024]] },
@@ -2848,6 +2950,8 @@ function fireBossBullet(homing) {
   const sa = homing ? ctx.rnd(0.20, 0.40) : ctx.rnd(0, 0.04);
   fwd.multiplyScalar(Math.cos(sa)).addScaledVector(_v2, Math.sin(sa)).normalize();
   b.homing = !!homing;
+  b.isRemote = false;
+  b.team = 'red';
   b.pos.copy(bossShip.position).addScaledVector(fwd, (homing ? 0.2 : 1.1) * ctx.sk());
   b.vel.copy(fwd).multiplyScalar(spd);
   b.range = (homing ? BOSS_SEEKER_REACH : BULLET_REACH) * Rs;
@@ -3218,23 +3322,34 @@ function updateBoss(dt) {
 }
 
 const _ea = new T.Vector3(), _eb = new T.Vector3(), _eq = new T.Quaternion(), _eqTmp = new T.Quaternion(), _origin = new T.Vector3(), _rmPos = new T.Vector3(), _rmVel = new T.Vector3();
-function spawnRemoteExplosion(pos, isBig) {
+function spawnRemoteExplosion(pos, isBig, team) {
+  const isBlue = team === 'blue';
   const cnt = isBig ? 42 : 24;
   const rad = (isBig ? 2.8 : 1.7) * ctx.wscale();
-  spawnThermalFlash(pos, rad, isBig ? 1.0 : 0.85, 0xff4a38);
+  spawnThermalFlash(pos, rad, isBig ? 1.0 : 0.85, isBlue ? 0x56d8ff : 0xff4a38);
   spawnShockwave(pos, (isBig ? 5.6 : 2.8) * ctx.wscale(), isBig ? 0.85 : 0.55, 0, isBig ? 0.9 : 0.6);
   for (let k = 0; k < cnt; k++) {
     const sp = isBig ? 12 : 8;
+    const pr = isBlue ? ctx.rnd(0.18, 0.35) : 1.0;
+    const pg = isBlue ? ctx.rnd(0.75, 0.95) : ctx.rnd(0.22, 0.55);
+    const pb = isBlue ? 1.0 : ctx.rnd(0.08, 0.22);
     emitParticle(pos.x, pos.y, pos.z, ctx.rnd(-sp, sp), ctx.rnd(-sp * 0.8, sp), ctx.rnd(-sp, sp),
       ctx.rnd(0.25, isBig ? 0.95 : 0.55), ctx.rnd(0.7, isBig ? 2.2 : 1.5),
-      1.0, ctx.rnd(0.22, 0.55), ctx.rnd(0.08, 0.22), 0.1, 1.8);
+      pr, pg, pb, 0.1, 1.8);
   }
   Sound.boom(true, fillSpatialOpt(pos, isBig ? 3.5 : 2.0, 14, { isMissile: !isBig, isBoss: isBig }));
 }
 
 function spawnRemoteShot(ev, d) {
   if (!d) return;
+  const rTeam = (d.team === 'blue' || d.team === 'red')
+    ? d.team
+    : (remoteShip.userData.team === 'blue' ? 'blue' : 'red');
+  const isBlue = rTeam === 'blue';
   if (ev === 'fire' && Array.isArray(d.shots)) {
+    const mat = isBlue ? remoteBlueBulletMat : bossBulletMat;
+    const glowHex = isBlue ? 0x66e8ff : 0xff5a48;
+    const flashHex = isBlue ? 0x56d8ff : 0xff4a38;
     for (let i = 0; i < d.shots.length; i++) {
       const sh = d.shots[i];
       if (!sh || !Array.isArray(sh.p) || !Array.isArray(sh.v)) continue;
@@ -3246,18 +3361,19 @@ function spawnRemoteShot(ev, d) {
       b.alive = true;
       b.homing = false;
       b.isRemote = true;
+      b.team = rTeam;
       b.turn = 0;
       b.dmg = 10;
-      b.mesh.material = bossBulletMat;
+      b.mesh.material = mat;
       b.mesh.visible = true;
       b.mesh.position.copy(b.pos);
       if (b.vel.lengthSq() > 1e-6) {
         b.mesh.quaternion.setFromUnitVectors(_eb.set(0, 0, 1), _v1.copy(b.vel).normalize());
       }
       if (b.mesh.children[0] && b.mesh.children[0].material) {
-        b.mesh.children[0].material.color.setHex(0xff5a48);
+        b.mesh.children[0].material.color.setHex(glowHex);
       }
-      if (i === 0) spawnThermalFlash(b.pos, 0.65 * ctx.wscale(), 0.55, 0xff4a38);
+      if (i === 0) spawnThermalFlash(b.pos, 0.65 * ctx.wscale(), 0.55, flashHex);
     }
     Sound.shoot(ctx.panFromWorld ? ctx.panFromWorld(remoteShip.position) : 0);
     return;
@@ -3271,26 +3387,30 @@ function spawnRemoteShot(ev, d) {
     b.alive = true;
     b.homing = true;
     b.isRemote = true;
+    b.team = rTeam;
     b.turn = 1.6;
     b.dmg = 26;
-    b.mesh.material = bossSeekerMat;
+    b.mesh.material = isBlue ? remoteBlueSeekerMat : bossSeekerMat;
     b.mesh.visible = true;
     b.mesh.position.copy(b.pos);
     if (b.mesh.children[0] && b.mesh.children[0].material) {
-      b.mesh.children[0].material.color.setHex(0xff9b38);
+      b.mesh.children[0].material.color.setHex(isBlue ? 0x38d8ff : 0xff9b38);
     }
-    spawnThermalFlash(b.pos, 0.95 * ctx.wscale(), 0.72, 0xff8c42);
+    spawnThermalFlash(b.pos, 0.95 * ctx.wscale(), 0.72, isBlue ? 0x56d8ff : 0xff8c42);
     Sound.missile();
     return;
   }
   if (ev === 'bomb' && Array.isArray(d.p)) {
     _rmPos.set(d.p[0], d.p[1], d.p[2]);
     const rng = Number.isFinite(d.r) ? d.r : aimRange();
-    spawnThermalFlash(_rmPos, 2.8 * ctx.wscale(), 0.9, 0xff4a38);
+    spawnThermalFlash(_rmPos, 2.8 * ctx.wscale(), 0.9, isBlue ? 0x56d8ff : 0xff4a38);
     spawnShockwave(_rmPos, rng * 0.95, 0.78, 0, 0.9);
     for (let k = 0; k < 24; k++) {
+      const pr = isBlue ? 0.25 : 1.0;
+      const pg = isBlue ? ctx.rnd(0.75, 0.95) : ctx.rnd(0.22, 0.45);
+      const pb = isBlue ? 1.0 : 0.16;
       emitParticle(_rmPos.x, _rmPos.y, _rmPos.z, ctx.rnd(-10, 10), ctx.rnd(-8, 10), ctx.rnd(-10, 10),
-        ctx.rnd(0.22, 0.62), ctx.rnd(0.7, 1.8), 1.0, ctx.rnd(0.22, 0.45), 0.16, 0.08, 1.5);
+        ctx.rnd(0.22, 0.62), ctx.rnd(0.7, 1.8), pr, pg, pb, 0.08, 1.5);
     }
     Sound.bomb();
     if (ctx.state.mode === 'playing') {
@@ -3306,12 +3426,15 @@ function spawnRemoteShot(ev, d) {
   if (ev === 'fx' && d && Array.isArray(d.p)) {
     _rmPos.set(d.p[0], d.p[1], d.p[2]);
     if (d.kind === 'explosion') {
-      spawnRemoteExplosion(_rmPos, false);
+      spawnRemoteExplosion(_rmPos, false, rTeam);
     } else {
-      spawnThermalFlash(_rmPos, 1.05 * ctx.wscale(), 0.75, 0xff4a38);
+      spawnThermalFlash(_rmPos, 1.05 * ctx.wscale(), 0.75, isBlue ? 0x56d8ff : 0xff4a38);
       for (let k = 0; k < 10; k++) {
+        const pr = isBlue ? 0.3 : 1.0;
+        const pg = isBlue ? 0.85 : 0.35;
+        const pb = isBlue ? 1.0 : 0.22;
         emitParticle(_rmPos.x, _rmPos.y, _rmPos.z, ctx.rnd(-6, 6), ctx.rnd(-5, 6), ctx.rnd(-6, 6),
-          ctx.rnd(0.16, 0.42), ctx.rnd(0.6, 1.3), 1.0, 0.35, 0.22, 0.1, 1.6);
+          ctx.rnd(0.16, 0.42), ctx.rnd(0.6, 1.3), pr, pg, pb, 0.1, 1.6);
       }
     }
   }
@@ -3341,9 +3464,14 @@ function updateBossBullets(dt) {
       if (segHit(rel, _sr, _origin, reach) >= 0) {
         b.alive = false; b.mesh.visible = false;
         const p = ship.position;
+        const isBlue = b.team === 'blue';
         const hitCount = b.homing ? 18 : 8;
-        for (let k = 0; k < hitCount; k++) emitParticle(p.x, p.y, p.z, ctx.rnd(-5, 5), ctx.rnd(-3, 6), ctx.rnd(-5, 5), ctx.rnd(0.18, 0.45), ctx.rnd(0.7, 1.5), 1.0, 0.25, 0.25, 0.1, 2);
-        if (b.homing) spawnThermalFlash(p, 1.6 * ctx.wscale(), 0.85, 0xff5a48);
+        for (let k = 0; k < hitCount; k++) {
+          emitParticle(p.x, p.y, p.z, ctx.rnd(-5, 5), ctx.rnd(-3, 6), ctx.rnd(-5, 5),
+            ctx.rnd(0.18, 0.45), ctx.rnd(0.7, 1.5),
+            isBlue ? 0.25 : 1.0, isBlue ? 0.85 : 0.25, isBlue ? 1.0 : 0.25, 0.1, 2);
+        }
+        if (b.homing) spawnThermalFlash(p, 1.6 * ctx.wscale(), 0.85, isBlue ? 0x56d8ff : 0xff5a48);
         const inv = b.isRemote ? (b.homing ? 0.28 : 0.16) : undefined;
         damageShip(b.dmg || BOSS_BULLET_DMG, b.mesh.position, inv !== undefined ? { invuln: inv } : undefined);
         continue;
@@ -3367,6 +3495,8 @@ function fireBullet() {
   _aimP.copy(ship.position).addScaledVector(s.fwd, BULLET_REACH * Rs);   // os tiros só se encontram no fim do alcance
   if (s.lockT && s.lockFiring) _aimP.copy(ctx._lkAim);                              // no ataque automático, convergem no alvo
   const mpShots = ctx.onLocalMpEvent && ctx.isMpMatch && ctx.isMpMatch() ? [] : null;
+  const localTeam = ship.userData.team === 'red' ? 'red' : 'blue';
+  const localRed = localTeam === 'red';
   for (const side of [-1, 1]) {                                                // um tiro de cada asa
     const b = bullets[bulletCursor];
     bulletCursor = (bulletCursor + 1) % BULLET_MAX;
@@ -3378,7 +3508,7 @@ function fireBullet() {
     b.range = reach; b.alive = true; b.mesh.visible = true;
     b.diffSide = 0; b.diffCrossed = false; b.diffFx = 0;
     b.mesh.position.copy(b.pos); b.mesh.quaternion.copy(s.q);
-    emitParticle(b.pos.x, b.pos.y, b.pos.z, s.fwd.x * ctx.rnd(3, 7), s.fwd.y * ctx.rnd(3, 7), s.fwd.z * ctx.rnd(3, 7), ctx.rnd(0.1, 0.22), ctx.rnd(0.8, 1.6), 0.55, 0.95, 1.0, 0, 2);
+    emitParticle(b.pos.x, b.pos.y, b.pos.z, s.fwd.x * ctx.rnd(3, 7), s.fwd.y * ctx.rnd(3, 7), s.fwd.z * ctx.rnd(3, 7), ctx.rnd(0.1, 0.22), ctx.rnd(0.8, 1.6), localRed ? 1.0 : 0.55, localRed ? 0.35 : 0.95, localRed ? 0.22 : 1.0, 0, 2);
     if (mpShots) {
       mpShots.push({
         p: [Math.round(b.pos.x * 100) / 100, Math.round(b.pos.y * 100) / 100, Math.round(b.pos.z * 100) / 100],
@@ -3388,7 +3518,7 @@ function fireBullet() {
     }
   }
   Sound.shoot();
-  if (mpShots) ctx.onLocalMpEvent('fire', { shots: mpShots });
+  if (mpShots) ctx.onLocalMpEvent('fire', { team: localTeam, shots: mpShots });
 }
 
 /* ---------- míssil teleguiado ---------- */
@@ -3411,6 +3541,7 @@ function fireMissile() {
   if (ctx.onLocalMpEvent && ctx.isMpMatch && ctx.isMpMatch()) {
     const mp = m.obj.position;
     ctx.onLocalMpEvent('missile', {
+      team: ship.userData.team === 'red' ? 'red' : 'blue',
       p: [Math.round(mp.x * 100) / 100, Math.round(mp.y * 100) / 100, Math.round(mp.z * 100) / 100],
       v: [Math.round(m.vel.x * 100) / 100, Math.round(m.vel.y * 100) / 100, Math.round(m.vel.z * 100) / 100],
     });
@@ -3454,9 +3585,10 @@ function updateMissiles(dt) {
       if (dxR * dxR + dyR * dyR + dzR * dzR < rrR * rrR) {
         const p = remoteShip.position;
         m.alive = false; m.target = null; m.obj.visible = false;
-        spawnRemoteExplosion(p, false);
+        const localTeam = ship.userData.team === 'red' ? 'red' : 'blue';
+        spawnRemoteExplosion(p, false, localTeam);
         ctx.addShake(0.45, p);
-        if (ctx.onLocalMpEvent) ctx.onLocalMpEvent('fx', { kind: 'explosion', p: [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.z * 100) / 100] });
+        if (ctx.onLocalMpEvent) ctx.onLocalMpEvent('fx', { kind: 'explosion', team: localTeam, p: [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.z * 100) / 100] });
         continue;
       }
     }
@@ -3554,13 +3686,15 @@ function useBomb() {
   bombInicio = ctx.state.time;
   const n = bombFila.length;
   ctx.state.flash = Math.max(ctx.state.flash, 0.16);      // clarão leve, para a casca aparecer
-  spawnThermalFlash(ship.position, 2.8 * ctx.wscale(), 0.82, 0x56d8ff);
+  const localTeam = ship.userData.team === 'red' ? 'red' : 'blue';
+  spawnThermalFlash(ship.position, 2.8 * ctx.wscale(), 0.82, localTeam === 'red' ? 0xff4a38 : 0x56d8ff);
   spawnShockwave(ship.position, rng * 0.95, 0.72, AUDIO_CFG.seismic.empSilence, 0.85);
   bombT0 = ctx.state.time;                           // solta a casca elétrica
   Sound.bomb();
   if (ctx.onLocalMpEvent && ctx.isMpMatch && ctx.isMpMatch()) {
     const bp = ship.position;
     ctx.onLocalMpEvent('bomb', {
+      team: localTeam,
       p: [Math.round(bp.x * 100) / 100, Math.round(bp.y * 100) / 100, Math.round(bp.z * 100) / 100],
       r: Math.round(rng * 100) / 100,
     });
@@ -3952,15 +4086,19 @@ function updateBullets(dt) {
     if (hit === -3) {
       kill();
       const rp = _hitSurface.copy(b.pos).addScaledVector(d, best);
-      spawnThermalFlash(rp, 0.95 * ctx.wscale(), 0.78, 0xff4a38);
+      const localTeam = ship.userData.team === 'red' ? 'red' : 'blue';
+      const localBlue = localTeam === 'blue';
+      spawnThermalFlash(rp, 0.95 * ctx.wscale(), 0.78, bColorHex);
       for (let k = 0; k < 10; k++) {
         emitParticle(rp.x, rp.y, rp.z, ctx.rnd(-6, 6), ctx.rnd(-5, 6), ctx.rnd(-6, 6),
-          ctx.rnd(0.14, 0.36), ctx.rnd(0.5, 1.2), 1.0, 0.35, 0.22, 0.1, 1.6);
+          ctx.rnd(0.14, 0.36), ctx.rnd(0.5, 1.2),
+          localBlue ? 0.3 : 1.0, localBlue ? 0.85 : 0.35, localBlue ? 1.0 : 0.22, 0.1, 1.6);
       }
       Sound.hit(fillSpatialOpt(rp, 0.85, 16, { isHull: false }));
       if (ctx.onLocalMpEvent) {
         ctx.onLocalMpEvent('fx', {
           kind: 'hit',
+          team: localTeam,
           p: [Math.round(rp.x * 100) / 100, Math.round(rp.y * 100) / 100, Math.round(rp.z * 100) / 100],
         });
       }
@@ -4154,6 +4292,7 @@ function updateRipples() {
     aimRange,
     applyShellDevHighlight,
     applyShellVisibility,
+    applyShipTeamPalette,
     astInstMeshes,
     astShellWires,
     asteroids,

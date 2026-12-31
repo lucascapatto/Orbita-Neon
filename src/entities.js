@@ -687,16 +687,62 @@ function buildShip(grp, glows, isBoss) {
     box(0.06, 0.07, 0.80, plateMat, null, sx * 0.235, 0.215, 0.40).rotation.set(0.06, sx * -0.07, 0);
   });
 
-  // ---- cockpit: vidro facetado com moldura, banco e painel por dentro
+  // ---- cockpit modular (v21): cockpitGroup + pilotAnchor + painel interno voltado para o piloto
+  const cockpitGroup = new T.Group();
+  cockpitGroup.name = 'cockpitGroup';
+  grp.add(cockpitGroup);
+  const pilotAnchor = new T.Group();
+  pilotAnchor.name = 'pilotAnchor';
+  pilotAnchor.position.set(0, 0.25, 0.34); // encaixe futuro para personagem/piloto
+  cockpitGroup.add(pilotAnchor);
+
+  // Encosto do banco recuado atrás dos olhos do piloto para não obstruir a câmera interna
+  box(0.11, 0.12, 0.06, darkMat, cockpitGroup, 0, 0.275, 0.24);
+
+  // Materiais auto-iluminados leves para os displays internos do painel
+  const dashGreenMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff7055 : 0x5dffb2, side: T.DoubleSide });
+  const dashAmberMat = new T.MeshBasicMaterial({ color: isBoss ? 0xffb347 : 0xffb84d, side: T.DoubleSide });
+  const dashFrameMat = darkMat;
+
+  // Console/painel frontal 3D voltado para o piloto (z = 0.72..0.94)
+  const dashBase = box(0.34, 0.065, 0.18, darkMat, cockpitGroup, 0, 0.248, 0.80);
+  edges(dashBase);
+  const glareShield = box(0.36, 0.016, 0.14, plateMat, cockpitGroup, 0, 0.286, 0.80);
+  edges(glareShield);
+  box(0.28, 0.006, 0.008, glowMat, cockpitGroup, 0, 0.294, 0.745);
+
+  // Display central (radar/horizonte) inclinado para o piloto (à frente da face traseira z = 0.71)
+  box(0.125, 0.046, 0.012, dashFrameMat, cockpitGroup, 0, 0.262, 0.702).rotation.x = -0.25;
+  box(0.106, 0.032, 0.006, glowMat, cockpitGroup, 0, 0.263, 0.694).rotation.x = -0.25;
+  box(0.068, 0.004, 0.006, dashFrameMat, cockpitGroup, 0, 0.264, 0.690).rotation.x = -0.25;
+
+  // Display esquerdo (casco/energia) inclinado para o piloto
+  box(0.072, 0.036, 0.012, dashFrameMat, cockpitGroup, -0.114, 0.258, 0.702).rotation.set(-0.22, 0.26, 0);
+  box(0.056, 0.022, 0.006, dashGreenMat, cockpitGroup, -0.112, 0.259, 0.695).rotation.set(-0.22, 0.26, 0);
+
+  // Display direito (armas/nitro) inclinado para o piloto
+  box(0.072, 0.036, 0.012, dashFrameMat, cockpitGroup, 0.114, 0.258, 0.702).rotation.set(-0.22, -0.26, 0);
+  box(0.056, 0.022, 0.006, dashAmberMat, cockpitGroup, 0.112, 0.259, 0.695).rotation.set(-0.22, -0.26, 0);
+
+  // Consoles laterais internos e hastes do arco do canopy (bordas laterais livres da mira)
+  [-1, 1].forEach((sx) => {
+    box(0.052, 0.044, 0.34, darkMat, cockpitGroup, sx * 0.175, 0.244, 0.56);
+    box(0.010, 0.007, 0.26, glowMat, cockpitGroup, sx * 0.154, 0.268, 0.57);
+    const strut = box(0.014, 0.145, 0.016, plateMat, cockpitGroup, sx * 0.172, 0.332, 0.68);
+    strut.rotation.set(-0.62, 0, sx * 0.26);
+  });
+
+  // Cúpula externa do canopy (oculta apenas enquanto sentado dentro da cabine no modo 1)
   const C = [[1.42, 0.035, 0.02], [1.00, 0.16, 0.105], [0.52, 0.215, 0.165], [0.16, 0.20, 0.14], [-0.02, 0.16, 0.095]];
-  box(0.11, 0.12, 0.07, darkMat, null, 0, 0.27, 0.30);                                // encosto do banco
-  box(0.20, 0.02, 0.10, darkMat, null, 0, 0.245, 0.78);                               // painel
-  box(0.07, 0.008, 0.02, glowMat, null, 0, 0.26, 0.76);
   const canopy = add(shipLoftGeo(C.map(([z, w, h]) => {
     const b = at(z)[1] - 0.012;
     return { z, ring: [[0, b + h], [w * 0.62, b + h * 0.78], [w, b - 0.02], [0, b - 0.03]] };
   })), glassMat);
   edges(canopy, frameMat);
+  grp.userData.cockpitGroup = cockpitGroup;
+  grp.userData.pilotAnchor = pilotAnchor;
+  grp.userData.canopyMesh = canopy;
+  grp.userData.canopyMat = glassMat;
   // ---- dorso: espinha, caixa de sensores, escotilha, reforços laterais e grelhas
   slab([[-0.17, -0.02], [0.17, -0.02], [0.23, -0.55], [0.14, -1.05], [-0.14, -1.05], [-0.23, -0.55]], (x, z) => at(z)[1] + 0.045, (x, z) => at(z)[1] - 0.06, plateMat);
   box(0.16, 0.07, 0.24, darkMat, null, 0, 0.345, -0.88);
@@ -3940,6 +3986,7 @@ function updateRipples() {
     clearDust,
     clearParticles,
     clearPuffs,
+    cockpitGroup: ship.userData.cockpitGroup,
     collideAsteroids,
     collideDust,
     consumeAsteroid,
@@ -3978,6 +4025,7 @@ function updateRipples() {
     pMat,
     photon,
     photonRing,
+    pilotAnchor: ship.userData.pilotAnchor,
     plist,
     populateDiffShellDust,
     removeAsteroid,

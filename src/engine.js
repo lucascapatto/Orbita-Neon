@@ -2760,7 +2760,7 @@ function update(dt) {
   // ---- câmera: orbita o centro do buraco negro em distância fixa (o buraco negro não sai do lugar);
   // quanto mais rápida a nave, mais a câmera sobe e a nave desce até o centro da tela
   const fpMode = (state.mode === 'playing' || state.mode === 'paused') && state.camView > 0 && (ss.topU || 0) < 0.05;
-  ctx.camera.fov = damp(ctx.camera.fov, playing ? 66 + Math.min(4, state.level * 0.4) + (state.nitroOn ? 4.5 : 0) + spdFrac * 8 + (fpMode && state.camView === 1 ? 4.0 : 0) : 64, 1.5, dt);
+  ctx.camera.fov = damp(ctx.camera.fov, playing ? 66 + Math.min(4, state.level * 0.4) + (state.nitroOn ? 4.5 : 0) + spdFrac * 8 + (fpMode && state.camView === 1 ? 6.0 : 0) : 64, 1.5, dt);
   ctx.camera.updateProjectionMatrix();
   // trava do horizonte: quando o buraco negro é pequeno, a mira sobe só o bastante para a borda de cima
   // dele continuar dentro do quadro (com o horizonte grande, vale a trava original)
@@ -2867,25 +2867,28 @@ function update(dt) {
     _fpRoll = damp(_fpRoll, rollT, 8.0, dt);
     _fpRecoilZ = damp(_fpRecoilZ, recoilT, 14.0, dt);
     const fpActive = (state.mode === 'playing' || state.mode === 'paused') && state.camView > 0 && (ss.topU || 0) < 0.05;
-    // Plano near dinâmico evita clipping do bico/canopy 3D mesmo após atravessar a casca expansiva (0.68×)
-    const wantNear = fpActive ? clamp(drawS * 0.05, 0.005, 0.04) : 0.1;
+    // Plano near dinâmico evita clipping do painel/hastes/bico 3D mesmo após atravessar a casca expansiva (0.68×)
+    const wantNear = fpActive ? clamp(drawS * 0.04, 0.004, 0.03) : 0.1;
     if (Math.abs(ctx.camera.near - wantNear) > 1e-4) {
       ctx.camera.near = wantNear;
       ctx.camera.updateProjectionMatrix();
     }
+    const insideCockpit = fpActive && state.camView === 1;
+    if (ctx.ship.userData.canopyMesh) ctx.ship.userData.canopyMesh.visible = !insideCockpit;
+    if (ctx.ship.userData.pilotAnchor) ctx.ship.userData.pilotAnchor.visible = !insideCockpit;
     if (fpActive) {
       const F = _camF.set(0, 0, 1).applyQuaternion(ss.q);
       const U = _camU.set(0, 1, 0).applyQuaternion(ss.q);
       const Rgt = _orbR.crossVectors(F, U).normalize();
       if (state.camView === 1) {
-        // Cabine 3D real: logo acima/atrás do cockpit para exibir bico e detalhes luminosos na base (~25%–35%)
+        // Sentado dentro da cabine (v21): altura dos olhos do piloto atrás do painel frontal (z = 0.72..0.94)
         _cP.copy(ctx.ship.position)
-          .addScaledVector(F, (-0.16 - _fpRecoilZ * 0.14) * drawS)
-          .addScaledVector(U, (0.55 + _fpSwayY * 0.055) * drawS)
-          .addScaledVector(Rgt, _fpSwayX * 0.075 * drawS);
+          .addScaledVector(F, (0.34 - _fpRecoilZ * 0.08) * drawS)
+          .addScaledVector(U, (0.382 + _fpSwayY * 0.028) * drawS)
+          .addScaledVector(Rgt, _fpSwayX * 0.036 * drawS);
         _cT.copy(_cP)
           .addScaledVector(F, 20)
-          .addScaledVector(U, -0.35 + _fpSwayY * 0.18);
+          .addScaledVector(U, -0.25 + _fpSwayY * 0.16);
         _shakeQ.setFromAxisAngle(F, _fpRoll * 0.85);
         _cUp.copy(U).applyQuaternion(_shakeQ);
       } else {
@@ -3492,6 +3495,7 @@ window.__HORIZONTE__ = {
   getTutorialState, triggerTutorialStep: enterTutorialStep, advanceTutorialStep, skipTutorialGuide, TUTORIAL_STEPS,
   getDiffDustCount: ctx.getDiffDustCount, diffShellMesh: ctx.diffShellMesh, DIFF_SHELL_CFG,
   BH_ZONE_CFG, disk: ctx.disk, photonRing: ctx.photonRing, bhFatalR, bhCritR,
+  cockpitGroup: ctx.ship.userData.cockpitGroup, pilotAnchor: ctx.ship.userData.pilotAnchor,
   getOffscreenNear3: () => _offAst3,
   get particleCount() { return ctx.getParticleCount(); },
   get grainCount() { return ctx.getGrainCount(); },

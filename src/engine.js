@@ -924,8 +924,8 @@ function setMode(mode) {
   if (mode !== 'playing') { ctx.input.burst = false; ctx.input.fire = false; ctx.input.pointerFire = false; ctx.input.left = ctx.input.right = ctx.input.up = ctx.input.down = ctx.input.pup = ctx.input.pdown = ctx.input.yl = ctx.input.yr = false; ctx.input.ax = 0; ctx.input.ay = 0; ctx.drag = null; if (typeof ctx.stickReset === 'function') ctx.stickReset(); if (typeof ctx.stickRReset === 'function') ctx.stickRReset(); }
 }
 
-// Alternância de câmeras (v17): 0 = Terceira pessoa, 1 = Cabine (cockpit), 2 = Bico / HUD limpa
-const CAM_VIEW_LABELS = ['TERCEIRA PESSOA', 'CABINE (COCKPIT)', 'BICO / HUD LIMPA'];
+// Alternância de câmeras (v20): 0 = Terceira pessoa, 1 = Cabine 3D real, 2 = Bico / HUD limpa
+const CAM_VIEW_LABELS = ['TERCEIRA PESSOA', 'CABINE 3D', 'BICO / HUD LIMPA'];
 function syncCamViewButtons() {
   const cb = document.getElementById('camBtn');
   if (cb) {
@@ -1927,111 +1927,6 @@ function drawChevronV(g, x, y, ang, size, lineW, color, glow) {
   g.restore();
 }
 
-// Moldura sutil de canopy + painel inferior translúcido/holográfico na câmera Cabine (v17)
-function drawCockpitOverlay(g, W, H, u, alpha) {
-  if (alpha <= 0.01) return;
-  const isTouch = document.body.classList.contains('touch');
-  const isLow = document.body.classList.contains('baixo') || H < 500;
-  const ox = _fpSwayX * 26 * u;
-  const oy = _fpSwayY * 22 * u + _fpRecoilZ * 14 * u;
-  const rot = _fpRoll * 0.55;
-  const dashH = isLow ? 52 : (isTouch ? 86 : 92);
-  const dashBaseY = isTouch ? (H - (isLow ? 4 : 18)) : (H + 2);
-  g.save();
-  g.globalAlpha = clamp(alpha, 0, 1);
-  g.translate(W * 0.5 + ox, H * 0.5 + oy);
-  g.rotate(rot);
-  g.translate(-W * 0.5, -H * 0.5);
-
-  // Hastes sutis do canopy (não cobrem a mira nem o centro da ação)
-  const beamW = Math.max(2, 3.2 * u);
-  g.strokeStyle = 'rgba(0, 224, 255, 0.24)';
-  g.lineWidth = beamW;
-  g.beginPath();
-  g.moveTo(W * 0.0, H * 0.18);
-  g.lineTo(W * 0.16, -8);
-  g.moveTo(W * 1.0, H * 0.18);
-  g.lineTo(W * 0.84, -8);
-  g.moveTo(W * 0.16, -8);
-  g.quadraticCurveTo(W * 0.5, H * 0.045, W * 0.84, -8);
-  g.stroke();
-
-  g.strokeStyle = 'rgba(8, 22, 46, 0.56)';
-  g.lineWidth = beamW * 3.4;
-  g.beginPath();
-  g.moveTo(W * -0.02, H * 0.22);
-  g.lineTo(W * 0.145, -14);
-  g.moveTo(W * 1.02, H * 0.22);
-  g.lineTo(W * 0.855, -14);
-  g.stroke();
-
-  // Painel inferior translúcido/holográfico centralizado (deixa livre os clusters laterais touch)
-  const pw = Math.min(isLow ? 220 : 250, W * 0.56);
-  const px0 = (W - pw) * 0.5;
-  const py0 = dashBaseY - dashH;
-  const py1 = dashBaseY - 6;
-  const ch = 12 * u;
-
-  g.fillStyle = 'rgba(4, 16, 36, 0.44)';
-  g.strokeStyle = 'rgba(0, 232, 255, 0.42)';
-  g.lineWidth = 1.3 * u;
-  g.beginPath();
-  g.moveTo(px0 + ch, py0);
-  g.lineTo(px0 + pw - ch, py0);
-  g.lineTo(px0 + pw, py0 + ch);
-  g.lineTo(px0 + pw, py1);
-  g.lineTo(px0, py1);
-  g.lineTo(px0, py0 + ch);
-  g.closePath();
-  g.fill();
-  g.stroke();
-
-  // Horizonte artificial minimalista no centro do painel
-  const hCx = W * 0.5, hCy = py0 + dashH * 0.46;
-  const hR = Math.min(34, pw * 0.16);
-  g.strokeStyle = 'rgba(93, 255, 178, 0.48)';
-  g.lineWidth = 1.1 * u;
-  g.beginPath();
-  g.moveTo(hCx - hR, hCy); g.lineTo(hCx - hR * 0.35, hCy);
-  g.moveTo(hCx + hR * 0.35, hCy); g.lineTo(hCx + hR, hCy);
-  g.arc(hCx, hCy, hR * 0.22, 0, Math.PI * 2);
-  g.stroke();
-
-  // Micro-telemetria de cabine: velocidade, casco, nitro e calor
-  const s = shipState;
-  const pctLuz = Math.round(100 * Math.abs(s.vel) * SHELL_R / C_US);
-  const hp = Math.max(0, Math.round(state.hull));
-  const nt = Math.round(state.nitro * 100);
-  const ht = Math.round(state.heat * 100);
-  const fSize = Math.max(8, Math.round((isLow ? 8.5 : 9.5) * u));
-  g.font = '700 ' + fSize + 'px ui-monospace,SFMono-Regular,Menlo,monospace';
-  g.textBaseline = 'middle';
-
-  g.fillStyle = hp <= 34 ? '#ff5a6a' : '#8dffc8';
-  g.textAlign = 'left';
-  g.fillText('CSC ' + hp + '%', px0 + 10 * u, hCy);
-
-  g.fillStyle = '#9beeff';
-  g.textAlign = 'right';
-  g.fillText(pctLuz + '% c', px0 + pw - 10 * u, hCy);
-
-  if (!isLow) {
-    const barY = py1 - 12 * u;
-    const barW = pw * 0.34;
-    // Barra de nitro
-    g.fillStyle = 'rgba(255,120,190,.22)';
-    g.fillRect(px0 + 12 * u, barY, barW, 3.2 * u);
-    g.fillStyle = state.nitroLock ? '#ff5a4a' : '#ff7ab8';
-    g.fillRect(px0 + 12 * u, barY, barW * clamp(nt / 100, 0, 1), 3.2 * u);
-    // Barra de calor do canhão
-    g.fillStyle = 'rgba(255,170,70,.22)';
-    g.fillRect(px0 + pw - 12 * u - barW, barY, barW, 3.2 * u);
-    g.fillStyle = state.overheat ? '#ff3b5c' : '#ffd166';
-    g.fillRect(px0 + pw - 12 * u - barW, barY, barW * clamp(ht / 100, 0, 1), 3.2 * u);
-  }
-  g.restore();
-}
-
 function getTargetVelocity(t, out) {
   if (!t) return out.set(0, 0, 0);
   if (t.isBoss) {
@@ -2464,7 +2359,7 @@ function drawAim(dt, playing) {
   const chPadL = lowTouchLand ? (_safe.left + 216) : (padL + 10 * u);
   const chPadR = lowTouchLand ? (_safe.right + 216) : (padR + 10 * u);
   const chPadTop = padTop + (lowTouchLand ? 12 : 14) * u;
-  const chPadBot = lowTouchLand ? (_safe.bottom + (state.camView === 1 ? 68 : 28) * u) : (padBot + 14 * u);
+  const chPadBot = lowTouchLand ? (_safe.bottom + (state.camView === 1 ? 34 : 28) * u) : (padBot + 14 * u);
   const cxEdge = (chPadL + (W - chPadR)) * 0.5;
   const cyEdge = lowTouchLand ? ((chPadTop + (H - chPadBot)) * 0.5) : (H * 0.5);
   const rxEdge = Math.max(48, (W - chPadL - chPadR) * 0.5);
@@ -2516,11 +2411,6 @@ function drawAim(dt, playing) {
     const colA = (i === 0 && closeA > 0.45) ? '#ff5a48' : '#ff8c42';
     drawChevronV(g, ex, ey, ang, (11 + closeA * 7) * u, lwA, colA, 4 + closeA * 5);
     chA.visible = true; chA.x = ex; chA.y = ey; chA.angle = ang; chA.dist = distA; chA.stroke = lwA;
-  }
-
-  // ---------- 6) Cabine holográfica em 1ª pessoa (apenas camView === 1; Bico === 2 fica limpo) ----------
-  if (state.camView === 1 && (shipState.topU || 0) < 0.35) {
-    drawCockpitOverlay(g, W, H, u, 1 - (shipState.topU || 0) / 0.35);
   }
 }
 
@@ -2869,7 +2759,8 @@ function update(dt) {
 
   // ---- câmera: orbita o centro do buraco negro em distância fixa (o buraco negro não sai do lugar);
   // quanto mais rápida a nave, mais a câmera sobe e a nave desce até o centro da tela
-  ctx.camera.fov = damp(ctx.camera.fov, playing ? 66 + Math.min(4, state.level * 0.4) + (state.nitroOn ? 4.5 : 0) + spdFrac * 8 : 64, 1.5, dt);
+  const fpMode = (state.mode === 'playing' || state.mode === 'paused') && state.camView > 0 && (ss.topU || 0) < 0.05;
+  ctx.camera.fov = damp(ctx.camera.fov, playing ? 66 + Math.min(4, state.level * 0.4) + (state.nitroOn ? 4.5 : 0) + spdFrac * 8 + (fpMode && state.camView === 1 ? 4.0 : 0) : 64, 1.5, dt);
   ctx.camera.updateProjectionMatrix();
   // trava do horizonte: quando o buraco negro é pequeno, a mira sobe só o bastante para a borda de cima
   // dele continuar dentro do quadro (com o horizonte grande, vale a trava original)
@@ -2961,7 +2852,7 @@ function update(dt) {
     ctx.shipPxEl.style.display = 'none';
   }
   ctx.bossShip.scale.setScalar(shipS * objSizeF(ctx.bossShip.position) * bossDiffSzMul);
-  // v17: micro balanço de inércia/recuo e câmeras em primeira pessoa (1 = Cabine, 2 = Bico / HUD limpa)
+  // v20: câmeras em primeira pessoa usando a geometria 3D real da nave (1 = Cabine 3D, 2 = Bico / HUD limpa)
   {
     const safeDt = Math.max(0.001, dt);
     const accel = (ss.vel - _fpPrevVel) / safeDt;
@@ -2976,27 +2867,38 @@ function update(dt) {
     _fpRoll = damp(_fpRoll, rollT, 8.0, dt);
     _fpRecoilZ = damp(_fpRecoilZ, recoilT, 14.0, dt);
     const fpActive = (state.mode === 'playing' || state.mode === 'paused') && state.camView > 0 && (ss.topU || 0) < 0.05;
+    // Plano near dinâmico evita clipping do bico/canopy 3D mesmo após atravessar a casca expansiva (0.68×)
+    const wantNear = fpActive ? clamp(drawS * 0.05, 0.005, 0.04) : 0.1;
+    if (Math.abs(ctx.camera.near - wantNear) > 1e-4) {
+      ctx.camera.near = wantNear;
+      ctx.camera.updateProjectionMatrix();
+    }
     if (fpActive) {
       const F = _camF.set(0, 0, 1).applyQuaternion(ss.q);
       const U = _camU.set(0, 1, 0).applyQuaternion(ss.q);
       const Rgt = _orbR.crossVectors(F, U).normalize();
       if (state.camView === 1) {
+        // Cabine 3D real: logo acima/atrás do cockpit para exibir bico e detalhes luminosos na base (~25%–35%)
         _cP.copy(ctx.ship.position)
-          .addScaledVector(F, (0.42 - _fpRecoilZ * 0.12) * drawS)
-          .addScaledVector(U, (0.58 + _fpSwayY * 0.08) * drawS)
-          .addScaledVector(Rgt, _fpSwayX * 0.09 * drawS);
-        _cT.copy(_cP).addScaledVector(F, 20);
-        _shakeQ.setFromAxisAngle(F, _fpRoll);
+          .addScaledVector(F, (-0.16 - _fpRecoilZ * 0.14) * drawS)
+          .addScaledVector(U, (0.55 + _fpSwayY * 0.055) * drawS)
+          .addScaledVector(Rgt, _fpSwayX * 0.075 * drawS);
+        _cT.copy(_cP)
+          .addScaledVector(F, 20)
+          .addScaledVector(U, -0.35 + _fpSwayY * 0.18);
+        _shakeQ.setFromAxisAngle(F, _fpRoll * 0.85);
         _cUp.copy(U).applyQuaternion(_shakeQ);
       } else {
+        // Bico / HUD limpa: à frente da ponta do bico 3D (z = 2.05), visão totalmente desobstruída
         _cP.copy(ctx.ship.position)
-          .addScaledVector(F, (2.05 - _fpRecoilZ * 0.06) * drawS)
-          .addScaledVector(U, 0.12 * drawS);
+          .addScaledVector(F, (2.22 - _fpRecoilZ * 0.06) * drawS)
+          .addScaledVector(U, (0.13 + _fpSwayY * 0.025) * drawS)
+          .addScaledVector(Rgt, _fpSwayX * 0.025 * drawS);
         _cT.copy(_cP).addScaledVector(F, 20);
-        _shakeQ.setFromAxisAngle(F, _fpRoll * 0.4);
+        _shakeQ.setFromAxisAngle(F, _fpRoll * 0.35);
         _cUp.copy(U).applyQuaternion(_shakeQ);
       }
-      ctx.ship.visible = false;
+      ctx.ship.visible = true;
     } else if (state.mode !== 'victory') {
       ctx.ship.visible = true;
     }

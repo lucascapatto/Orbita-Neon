@@ -191,7 +191,7 @@ export const TUTORIAL_STEPS = [
     id: 'camera',
     badge: 'CÂMERA / VISÃO',
     title: 'TERCEIRA PESSOA · CABINE · BICO',
-    body: 'Toque em Câmera (ou tecla V / D-pad ↑) para alternar entre Terceira Pessoa, Cabine holográfica e Bico / HUD limpa.',
+    body: 'Toque em Câmera (ou tecla V / D-pad ↑) para alternar entre Terceira Pessoa, Cabine 3D e Bico / HUD limpa.',
     color: '#5dffb2',
     kind: 'dom',
     elId: 'btn3Btn',

@@ -70,6 +70,7 @@ import { createRenderer, webglAvailable, gpuFail } from './renderer.js';
 import { createEntities } from './entities.js';
 import { createInput } from './input.js';
 import { createAuthManager } from './auth.js';
+import { createMultiplayerManager } from './mp.js';
 
 const T = window.THREE;
 
@@ -81,6 +82,7 @@ const T = window.THREE;
 
   const ctx = {};
   let authMgr = null;
+  let mpMgr = null;
 
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -915,7 +917,10 @@ function setMode(mode) {
   document.body.classList.toggle('paused', mode === 'paused');
   document.body.classList.toggle('tutorial', !!state.tutorial && (mode === 'playing' || mode === 'paused'));
   ui.hud.classList.toggle('off', mode === 'menu' || mode === 'over' || mode === 'victory' || mode === 'intro');
-  ui.menu.classList.toggle('hidden', mode !== 'menu' || !!(authMgr && authMgr.isOpen()));
+  ui.menu.classList.toggle('hidden', mode !== 'menu' || !!(authMgr && authMgr.isOpen()) || !!(mpMgr && mpMgr.isModalOpen()));
+  if (ctx.remoteShip && !(mpMgr && mpMgr.isInMatch() && (mode === 'playing' || mode === 'paused' || mode === 'intro'))) {
+    ctx.remoteShip.visible = false;
+  }
   ui.pause.classList.toggle('hidden', mode !== 'paused');
   { const pb = document.getElementById('pauseBtn'); if (pb) pb.textContent = mode === 'paused' ? '▶' : 'II'; }
   ui.over.classList.toggle('hidden', mode !== 'over');
@@ -1001,6 +1006,7 @@ function exitTutorialTakeover() {
 }
 function returnToMenu() {
   stopTutorialGuide();
+  if (mpMgr && mpMgr.isInRoom()) mpMgr.leaveRoom(true);
   state.tutorial = false;
   shipState.attackOn = false;
   shipState.lockT = null;
@@ -1656,13 +1662,19 @@ function startGame() {
 // fim da largada: a nave encosta na casca no ponto/rumo iniciais e o jogador assume o controle
 function endIntro() {
   shipState.dir.copy(_d0); shipState.head.copy(_h0); shipState.face.copy(_h0);
+  if (mpMgr && mpMgr.isInMatch() && mpMgr.getState().mySlot === 'P2') {
+    const _side = _v3c.crossVectors(_h0, _d0).normalize();
+    shipState.dir.addScaledVector(_side, 0.24).normalize();
+    shipState.head.addScaledVector(shipState.dir, -shipState.head.dot(shipState.dir)).normalize();
+    shipState.face.copy(shipState.head);
+  }
   shipState.bank = 0; shipState.vel = 0;   // a partida começa parada, de frente para o buraco negro
   shipState.alt = START_SHELL; syncFree();
   // entrega a nave com o bico apontado para o centro do buraco negro
   const s = shipState;
-  s.q.premultiply(_fq.setFromUnitVectors(_h0, _fn.copy(_d0).negate())).normalize();
+  s.q.premultiply(_fq.setFromUnitVectors(_h0, _fn.copy(s.dir).negate())).normalize();
   s.camQ.copy(s.q);
-  s.fwd.copy(_d0).negate(); s.up.copy(_h0);
+  s.fwd.copy(s.dir).negate(); s.up.copy(s.head);
   s.velocity.copy(s.fwd).multiplyScalar(s.vel * shellR());
   setMode('playing');
 }
@@ -1683,6 +1695,7 @@ function gameOver(kind) {                       // 'dead' (padrão) | 'win' | 't
   stopTutorialGuide();
   const win = kind === 'win', timeout = kind === 'time';
   shipState.alive = false;
+  if (mpMgr && mpMgr.isInMatch()) mpMgr.sendEvent('gameover', kind || 'dead');
   if (state.score > state.best) {
     state.best = state.score;
     try { localStorage.setItem('horizonte_best', String(state.best)); } catch (e) {}
@@ -2417,6 +2430,51 @@ function drawAim(dt, playing) {
     drawChevronV(g, ex, ey, ang, (11 + closeA * 7) * u, lwA, colA, 4 + closeA * 5);
     chA.visible = true; chA.x = ex; chA.y = ey; chA.angle = ang; chA.dist = distA; chA.stroke = lwA;
   }
+
+  // 5c) Parceiro Multiplayer 2P: marcador holográfico ou chevron em "V" verde-esmeralda
+  if (playing && mpMgr && mpMgr.isInMatch() && ctx.remoteShip && ctx.remoteShip.visible) {
+    const peer = mpMgr.getPeer();
+    const label = peer.slot || (mpMgr.getState().mySlot === 'P1' ? 'P2' : 'P1');
+    _arrP.copy(ctx.remoteShip.position);
+    _arrV.copy(_arrP).applyMatrix4(ctx.camera.matrixWorldInverse);
+    _arrN.copy(_arrP).project(ctx.camera);
+    const inView = _arrV.z < 0 && Math.abs(_arrN.x) < 0.94 && Math.abs(_arrN.y) < 0.92;
+    g.save();
+    g.font = '800 ' + (10 * u).toFixed(1) + 'px ui-monospace,SFMono-Regular,Menlo,monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    if (inView) {
+      const px = (_arrN.x + 1) * 0.5 * W;
+      const py = (1 - _arrN.y) * 0.5 * H;
+      const dr = 10 * u;
+      g.strokeStyle = '#5dffb2';
+      g.lineWidth = 1.8 * u;
+      g.shadowColor = '#5dffb2';
+      g.shadowBlur = 8;
+      g.beginPath();
+      g.moveTo(px, py - dr);
+      g.lineTo(px + dr, py);
+      g.lineTo(px, py + dr);
+      g.lineTo(px - dr, py);
+      g.closePath();
+      g.stroke();
+      g.fillStyle = '#dfffef';
+      g.fillText(label, px, Math.max(padTop + 10 * u, py - dr - 9 * u));
+    } else {
+      let sx = _arrV.x, sy = -_arrV.y;
+      if (Math.hypot(sx, sy) < 1e-4) { sx = 0; sy = -1; }
+      const ang = Math.atan2(sy, sx);
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const ex = clamp(cxEdge + ca * rxEdge * 0.94, chPadL, W - chPadR);
+      const ey = clamp(cyEdge + sa * ryEdge * 0.90, chPadTop, H - chPadBot);
+      drawChevronV(g, ex, ey, ang, 16 * u, 2.8 * u, '#5dffb2', 10);
+      g.fillStyle = '#a8ffd6';
+      g.shadowColor = '#5dffb2';
+      g.shadowBlur = 6;
+      g.fillText(label, ex - ca * 18 * u, ey - sa * 18 * u);
+    }
+    g.restore();
+  }
 }
 
 
@@ -2751,6 +2809,19 @@ function update(dt) {
     gl.material.opacity = 0.38 * Math.min(1, thr * 1.4);   // halo sutil para destacar o jato de plasma
   });
   ctx.updatePlasmaExhaust(ctx.ship, state.time, thr, state.nitroOn ? 1 : 0, dt);
+  if (mpMgr && mpMgr.isInMatch()) {
+    _mpTxRef.ship = ctx.ship;
+    _mpTxRef.remoteShip = ctx.remoteShip;
+    _mpTxRef.updatePlasmaExhaust = ctx.updatePlasmaExhaust;
+    _mpTxRef.drawS = ctx.ship.userData.drawS || ctx.ship.scale.x;
+    _mpTxRef.time = state.time;
+    _mpTxRef.vel = shipState.vel;
+    _mpTxRef.hull = state.hull;
+    _mpTxRef.nitro = state.nitro;
+    _mpTxRef.score = state.score;
+    _mpTxRef.firing = !!(ctx.input.fire || ctx.input.pointerFire || shipState.lockFiring);
+    mpMgr.update(dt, performance.now(), _mpTxRef);
+  }
 
   ctx.updateAsteroids(dt);
   ctx.updateBoss(dt);
@@ -3111,6 +3182,8 @@ function update(dt) {
     advanceTutorialStep,
     isTutorialPaused,
     isAuthGateOpen: () => !!(authMgr && authMgr.isOpen()),
+    isMpModalOpen: () => !!(mpMgr && mpMgr.isModalOpen()),
+    onLocalMpEvent: (ev, d) => { if (mpMgr && mpMgr.isInMatch()) mpMgr.sendEvent(ev, d); },
     astRadius,
     astRate,
     bossState,
@@ -3387,7 +3460,7 @@ function tryAutoFullscreen() {
 }
 
 /* ---------- botões e feedback audiovisual de UI (v19) ---------- */
-const UI_BTN_SEL = '.btn:not([data-ui="manual"]), #authGate button:not([data-ui="manual"]), #pauseOpts > button, #utils button, #devPanel button, #tutorialBar button, #tutCard button';
+const UI_BTN_SEL = '.btn:not([data-ui="manual"]), #authGate button:not([data-ui="manual"]), #mpModal button:not([data-ui="manual"]), #pauseOpts > button, #utils button, #devPanel button, #tutorialBar button, #tutCard button';
 const _uiFlashTimers = new WeakMap();
 function triggerUiFx(el, kind) {
   const k = kind || 'click';
@@ -3528,12 +3601,63 @@ authMgr = createAuthManager({
   },
   onSignOut() {
     stopTutorialGuide();
+    if (mpMgr && mpMgr.isInRoom()) mpMgr.leaveRoom(true);
+    if (mpMgr && mpMgr.isModalOpen()) mpMgr.closeModal();
     state.tutorial = false;
     ctx.setCfg(false);
     syncPilotChip(null);
     setMode('menu');
   },
 });
+
+/* ---------- Multiplayer 2P via WebSockets (v24) ---------- */
+const _mpTxRef = {
+  ship: null, remoteShip: null, updatePlasmaExhaust: null,
+  drawS: 1, time: 0, vel: 0, hull: 100, nitro: 100, score: 0, firing: false,
+};
+mpMgr = createMultiplayerManager({
+  Sound,
+  triggerUiFx,
+  getPlayerInfo() {
+    const prof = authMgr ? authMgr.getProfile() : null;
+    if (!prof) return { name: 'PILOTO', gender: 'M' };
+    return {
+      name: prof.sessionTag || prof.displayName || 'PILOTO',
+      gender: prof.gender === 'F' ? 'F' : 'M',
+    };
+  },
+  onMatchStart() {
+    tryAutoFullscreen();
+    stopTutorialGuide();
+    state.tutorial = false;
+    startGame();
+    curtainTo(0, 420);
+  },
+  onPeerEvent(msg) {
+    if (!ctx.remoteShip || !ctx.remoteShip.visible) return;
+    if (msg.ev === 'fire' || msg.ev === 'missile') {
+      ctx.spawnThermalFlash(ctx.remoteShip.position, 0.9, 0.65, 0x5dffb2);
+    } else if (msg.ev === 'damage') {
+      ctx.spawnThermalFlash(ctx.remoteShip.position, 1.4, 0.9, 0xff7043);
+    } else if (msg.ev === 'gameover') {
+      toast('PARCEIRO DESTRUÍDO', msg.from || 'P2');
+    }
+  },
+  onPeerLeft(info) {
+    if (ctx.remoteShip) ctx.remoteShip.visible = false;
+    if (state.mode === 'playing') {
+      toast('PARCEIRO SAIU', info && info.disconnected ? 'CONEXÃO ENCERRADA' : 'SALA 1/2');
+    }
+  },
+  onReturnMenu() {
+    setMode('menu');
+  },
+});
+{
+  const mpBtn = document.getElementById('mpBtn');
+  if (mpBtn) mpBtn.addEventListener('click', () => { mpBtn.blur(); mpMgr.openModal(); });
+}
+
 {
   const ml = document.getElementById('menuLogoutBtn');
   if (ml) ml.addEventListener('click', () => { ml.blur(); authMgr.signOutSession(); });
@@ -3574,6 +3698,8 @@ window.__HORIZONTE__ = {
   BH_ZONE_CFG, disk: ctx.disk, photonRing: ctx.photonRing, bhFatalR, bhCritR,
   cockpitGroup: ctx.ship.userData.cockpitGroup, pilotAnchor: ctx.ship.userData.pilotAnchor,
   auth: authMgr,
+  mp: mpMgr,
+  remoteShip: ctx.remoteShip,
   getOffscreenNear3: () => _offAst3,
   get particleCount() { return ctx.getParticleCount(); },
   get grainCount() { return ctx.getGrainCount(); },

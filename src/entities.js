@@ -487,7 +487,8 @@ function updatePlasmaExhaust(grp, time, thrust, nitroOn, dt) {
   ou.uNitro.value = cu.uNitro.value = ex.smoothNitro;
 }
 
-function buildShip(grp, glows, isBoss) {
+function buildShip(grp, glows, isBoss, isAlly) {
+  const ally = !isBoss && !!isAlly;
   // Materiais PBR procedurais com aparência de metal aeroespacial gasto (reutilizando texturas compartilhadas)
   const pbr = (color, extra) => new T.MeshStandardMaterial(Object.assign({
     color,
@@ -501,19 +502,19 @@ function buildShip(grp, glows, isBoss) {
     flatShading: true,
     side: T.DoubleSide,
   }, extra));
-  const hullMat = pbr(isBoss ? 0xa62028 : 0x6b7888, {
+  const hullMat = pbr(isBoss ? 0xa62028 : (ally ? 0x4f7f78 : 0x6b7888), {
     metalness: 0.86, roughness: 0.44, bumpScale: 0.016, envMapIntensity: 1.25,
-    emissive: isBoss ? 0x2a0508 : 0x0b1622, emissiveIntensity: 0.45,
+    emissive: isBoss ? 0x2a0508 : (ally ? 0x072620 : 0x0b1622), emissiveIntensity: 0.45,
   });
-  const wingMat = pbr(isBoss ? 0x841820 : 0x566372, {
+  const wingMat = pbr(isBoss ? 0x841820 : (ally ? 0x3d6864 : 0x566372), {
     metalness: 0.80, roughness: 0.50, bumpScale: 0.014, envMapIntensity: 1.15,
-    emissive: isBoss ? 0x200406 : 0x08111a, emissiveIntensity: 0.42,
+    emissive: isBoss ? 0x200406 : (ally ? 0x051c18 : 0x08111a), emissiveIntensity: 0.42,
   });
-  const plateMat = pbr(isBoss ? 0x68141a : 0x44505e, {
+  const plateMat = pbr(isBoss ? 0x68141a : (ally ? 0x2f534f : 0x44505e), {
     metalness: 0.90, roughness: 0.36, bumpScale: 0.015, envMapIntensity: 1.35,
   });
   const accentMat = new T.MeshStandardMaterial({
-    color: isBoss ? 0xb83840 : 0x7e8ea0,
+    color: isBoss ? 0xb83840 : (ally ? 0x6cb8a6 : 0x7e8ea0),
     metalness: 0.92,
     roughness: 0.30,
     roughnessMap: shipPbrMaps.roughMap,
@@ -524,7 +525,7 @@ function buildShip(grp, glows, isBoss) {
     side: T.DoubleSide,
   });
   const darkMat = new T.MeshStandardMaterial({
-    color: isBoss ? 0x2a080d : 0x1b232c,
+    color: isBoss ? 0x2a080d : (ally ? 0x102422 : 0x1b232c),
     metalness: 0.55,
     roughness: 0.68,
     bumpMap: shipPbrMaps.bumpMap,
@@ -533,10 +534,10 @@ function buildShip(grp, glows, isBoss) {
     flatShading: true,
     side: T.DoubleSide,
   });
-  const glowMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff4a40 : 0x6fe6ff, side: T.DoubleSide });
-  const nozzleMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff8f8f : 0xb6f8ff, side: T.DoubleSide });
+  const glowMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff4a40 : (ally ? 0x5dffb2 : 0x6fe6ff), side: T.DoubleSide });
+  const nozzleMat = new T.MeshBasicMaterial({ color: isBoss ? 0xff8f8f : (ally ? 0xa8ffd6 : 0xb6f8ff), side: T.DoubleSide });
   const glassMat = new T.MeshStandardMaterial({
-    color: isBoss ? 0x240508 : 0x091c2a,
+    color: isBoss ? 0x240508 : (ally ? 0x082622 : 0x091c2a),
     metalness: 0.92,
     roughness: 0.06,
     envMapIntensity: 1.85,
@@ -881,6 +882,12 @@ const shipPxEl = document.getElementById('shipPx');
 bossHullMat = buildShip(bossShip, bossEngineGlows, true);
 bossShip.visible = false;
 ctx.scene.add(bossShip);
+// Nave remota pré-alocada para o modo Multiplayer 2P (v24)
+const remoteShip = new T.Group();
+const remoteEngineGlows = [];
+buildShip(remoteShip, remoteEngineGlows, false, true);
+remoteShip.visible = false;
+ctx.scene.add(remoteShip);
 
 /* ======================================================================
    PARTÍCULAS (CPU): rastros, destroços, explosões
@@ -3267,6 +3274,7 @@ function fireBullet() {
     emitParticle(b.pos.x, b.pos.y, b.pos.z, s.fwd.x * ctx.rnd(3, 7), s.fwd.y * ctx.rnd(3, 7), s.fwd.z * ctx.rnd(3, 7), ctx.rnd(0.1, 0.22), ctx.rnd(0.8, 1.6), 0.55, 0.95, 1.0, 0, 2);
   }
   Sound.shoot();
+  if (ctx.onLocalMpEvent) ctx.onLocalMpEvent('fire', null);
 }
 
 /* ---------- míssil teleguiado ---------- */
@@ -3286,6 +3294,7 @@ function fireMissile() {
   m.obj.lookAt(_v1.copy(m.obj.position).add(m.vel));
   Sound.missile();
   ctx.toast('MÍSSIL', tgt ? 'ALVO TRAVADO' : 'SEM ALVO — RETO');
+  if (ctx.onLocalMpEvent) ctx.onLocalMpEvent('missile', null);
 }
 
 function updateMissiles(dt) {
@@ -3428,6 +3437,7 @@ function damageShip(dmg, fromPos) {
   ctx.state.combo = 0; ctx.state.comboT = 0;
   Sound.hit(fillSpatialOpt(fromPos || ship.position, 2.0, 14, { isHull: true }));
   if (ctx.haptic) ctx.haptic('hit');
+  if (ctx.onLocalMpEvent) ctx.onLocalMpEvent('damage', dmg);
   // faíscas no casco
   for (let k = 0; k < 16; k++) {
     emitParticle(ship.position.x, ship.position.y, ship.position.z, ctx.rnd(-9, 9), ctx.rnd(-5, 9), ctx.rnd(-9, 9), ctx.rnd(0.25, 0.7), ctx.rnd(0.8, 2.0), 1.0, ctx.rnd(0.4, 0.8), 0.3, 0.2, 1.6);
@@ -4028,6 +4038,8 @@ function updateRipples() {
     pilotAnchor: ship.userData.pilotAnchor,
     plist,
     populateDiffShellDust,
+    remoteEngineGlows,
+    remoteShip,
     removeAsteroid,
     reticle,
     reticleMat,

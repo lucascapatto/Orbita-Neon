@@ -506,6 +506,7 @@ export function createAuthManager({ Sound, triggerUiFx, onSessionReady, onProfil
         uid: null,
         email: '',
         displayName: String(data.label || 'PILOTO CONVIDADO'),
+        sessionTag: String(data.sessionTag || ''),
         gender,
         bestScore: local.bestScore,
         bestTime: local.bestTime,

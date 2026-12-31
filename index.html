@@ -45,6 +45,7 @@
       <div class="stat"><span>PONTOS</span><b id="scoreVal">000000</b></div>
       <div class="stat right"><span>TEMPO</span><b id="timeVal">00:00</b></div>
     </div>
+    <div id="mpHud" class="hidden" aria-live="polite">SALA ---- · 1/2</div>
     <div id="bossHud" class="hidden">
       <div class="cap"><span id="bossLabel">NAVE INIMIGA — CHEFE</span><b id="bossVal">100%</b></div>
       <div class="bar"><i id="bossBar" style="width:100%"></i></div>
@@ -265,6 +266,7 @@
     <div class="menu-actions">
       <button class="btn btn-start" id="startBtn" data-ui="start">Iniciar missão</button>
       <button class="btn btn-tutorial" id="tutorialBtn" type="button" data-ui="start">Tutorial</button>
+      <button class="btn btn-mp" id="mpBtn" type="button" data-ui="click">Multiplayer (Teste 2P)</button>
       <button class="btn ghost" id="infoBtn" data-ui="click">Como jogar</button>
     </div>
     <div class="best">RECORDE&nbsp;&nbsp;<b id="bestMenu">000000</b></div>
@@ -273,6 +275,39 @@
       <button type="button" id="menuLogoutBtn" class="btn btn-cancel auth-logout-mini" data-ui="cancel">Sair</button>
     </div>
     <p style="margin:14px 0 0;font-size:11px;opacity:.65">© 2026 Lucas Capatto. Todos os direitos reservados.</p>
+  </div>
+</div>
+
+<!-- multiplayer modal overlay (v24) -->
+<div id="mpModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="mpTitle">
+  <div class="sheet mp-sheet">
+    <div class="badge">SALA ORBITAL · 2P</div>
+    <h1 class="title" id="mpTitle">MULTIPLAYER</h1>
+    <p class="sub">PROTÓTIPO 2 JOGADORES</p>
+    <div id="mpEntryBox" class="mp-entry-box">
+      <button type="button" id="mpCreateBtn" class="btn btn-start mp-full-btn" data-ui="click">Criar sala</button>
+      <div class="mp-sep">OU ENTRE COM O CÓDIGO</div>
+      <div class="mp-join-row">
+        <input id="mpCodeInput" class="auth-input mp-code-input" type="text" maxlength="4" autocomplete="off" placeholder="CÓDIGO (EX.: A7K9)" aria-label="Código da sala">
+        <button type="button" id="mpJoinBtn" class="btn mp-join-btn" data-ui="click">Entrar</button>
+      </div>
+    </div>
+    <div id="mpLobbyBox" class="mp-lobby-box hidden">
+      <div class="mp-code-wrap">
+        <span>CÓDIGO DA SALA</span>
+        <b id="mpCodeBadge" class="mp-code-badge">----</b>
+      </div>
+      <div id="mpStatusText" class="mp-status">Aguardando 2º jogador (1/2)...</div>
+      <div class="mp-slots">
+        <div id="mpSlotP1" class="mp-slot">P1 · VAGA LIVRE</div>
+        <div id="mpSlotP2" class="mp-slot">P2 · AGUARDANDO...</div>
+      </div>
+      <button type="button" id="mpStartBtn" class="btn btn-start mp-full-btn" disabled data-ui="manual">Iniciar partida</button>
+      <div id="mpWaitHost" class="mp-wait-host hidden">Aguardando anfitrião iniciar...</div>
+      <button type="button" id="mpLeaveBtn" class="btn btn-cancel mp-full-btn" data-ui="cancel">Sair da sala</button>
+    </div>
+    <div id="mpMsg" class="auth-msg" role="alert" aria-live="polite"></div>
+    <button type="button" id="mpBackBtn" class="btn btn-cancel mp-back-btn" data-ui="cancel">Voltar</button>
   </div>
 </div>
 

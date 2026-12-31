@@ -29,6 +29,7 @@ const input = { yl: false, yr: false, left: false, right: false, up: false, down
 const keyMap = { KeyA: 'yl', ArrowLeft: 'left', KeyD: 'yr', ArrowRight: 'right', KeyW: 'up', ArrowUp: 'pup', KeyS: 'down', ArrowDown: 'pdown', Space: 'fire', KeyQ: 'yl', KeyE: 'yr' };
 function isTypingOrAuthBlocked(e) {
   if (ctx.isAuthGateOpen && ctx.isAuthGateOpen()) return true;
+  if (ctx.isMpModalOpen && ctx.isMpModalOpen()) return true;
   const t = e && e.target;
   const ae = typeof document !== 'undefined' ? document.activeElement : null;
   const isField = (el) => !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable));
@@ -637,7 +638,7 @@ window.addEventListener('gamepaddisconnected', (e) => {
 });
 
 function pollPad() {
-  if (ctx.isAuthGateOpen && ctx.isAuthGateOpen()) {
+  if ((ctx.isAuthGateOpen && ctx.isAuthGateOpen()) || (ctx.isMpModalOpen && ctx.isMpModalOpen())) {
     zeroPadState();
     clearPadActiveVisuals();
     return;

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
 
 const __filename = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.resolve(path.dirname(__filename));
@@ -291,7 +292,8 @@ const server = http.createServer((req, res) => {
       }
       const pin = parsed && typeof parsed.pin === 'string' ? parsed.pin.trim() : '';
       if (verifyPinConstantTime(pin)) {
-        sendJson(res, 200, { ok: true, label: 'PILOTO CONVIDADO' });
+        const suffix = crypto.randomBytes(1).toString('hex').toUpperCase();
+        sendJson(res, 200, { ok: true, label: 'PILOTO CONVIDADO', sessionTag: `PILOTO #${suffix}` });
       } else {
         sendJson(res, 401, { ok: false });
       }
@@ -409,12 +411,305 @@ const server = http.createServer((req, res) => {
   });
 });
 
+/* ---------- Servidor WebSocket de salas Multiplayer (limite estrito: 2 jogadores) ---------- */
+const MAX_PLAYERS = 2;
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ALLOWED_MP_EVENTS = new Set(['fire', 'missile', 'damage', 'gameover']);
+const rooms = new Map();
+const wsMeta = new WeakMap();
+
+function makeRoomCode() {
+  for (let tries = 0; tries < 64; tries++) {
+    let code = '';
+    const bytes = crypto.randomBytes(4);
+    for (let i = 0; i < 4; i++) {
+      code += ROOM_ALPHABET[bytes[i] % ROOM_ALPHABET.length];
+    }
+    if (!rooms.has(code) && !VALID_PINS.includes(code)) return code;
+  }
+  return crypto.randomBytes(2).toString('hex').toUpperCase();
+}
+
+function makeShortSessionTag() {
+  return `PILOTO #${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
+}
+
+function sanitizePilotName(rawName, existingNames) {
+  let clean = typeof rawName === 'string'
+    ? rawName.replace(/[\r\n\t]/g, ' ').trim().slice(0, 24)
+    : '';
+  // Evita expor valores de PIN no nome exibido
+  for (const p of VALID_PINS) {
+    if (clean.includes(p)) clean = '';
+  }
+  if (!clean || clean === 'PILOTO CONVIDADO' || clean === 'PILOTO') {
+    for (let i = 0; i < 16; i++) {
+      const candidate = makeShortSessionTag();
+      if (!existingNames || !existingNames.has(candidate)) return candidate;
+    }
+    return makeShortSessionTag();
+  }
+  if (existingNames && existingNames.has(clean)) {
+    return `${clean.slice(0, 19)} #${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
+  }
+  return clean;
+}
+
+function wsSend(ws, obj) {
+  if (!ws || ws.readyState !== 1) return;
+  try {
+    ws.send(JSON.stringify(obj));
+  } catch {}
+}
+
+function serializePlayers(room) {
+  const out = [];
+  for (const p of room.players.values()) {
+    out.push({ slot: p.slot, name: p.name, gender: p.gender });
+  }
+  out.sort((a, b) => (a.slot < b.slot ? -1 : 1));
+  return out;
+}
+
+function removeFromRoom(ws) {
+  const meta = wsMeta.get(ws);
+  if (!meta || !meta.roomCode) return;
+  const room = rooms.get(meta.roomCode);
+  const leftSlot = meta.slot;
+  meta.roomCode = '';
+  meta.slot = '';
+  if (!room) return;
+
+  const leftPlayer = room.players.get(leftSlot);
+  if (!leftPlayer || leftPlayer.ws !== ws) return;
+  room.players.delete(leftSlot);
+
+  if (room.players.size === 0) {
+    rooms.delete(room.code);
+    return;
+  }
+
+  // Promove o jogador restante a host e notifica saída
+  const [remaining] = room.players.values();
+  room.hostSlot = remaining.slot;
+  room.started = false;
+  const players = serializePlayers(room);
+  wsSend(remaining.ws, {
+    t: 'peer_left',
+    code: room.code,
+    leftSlot,
+    leftName: leftPlayer.name,
+    hostSlot: room.hostSlot,
+    players,
+  });
+  wsSend(remaining.ws, {
+    t: 'room_update',
+    code: room.code,
+    hostSlot: room.hostSlot,
+    started: false,
+    max: MAX_PLAYERS,
+    players,
+  });
+}
+
+function isNumArr(arr, len) {
+  if (!Array.isArray(arr) || arr.length !== len) return false;
+  for (let i = 0; i < len; i++) {
+    if (typeof arr[i] !== 'number' || !Number.isFinite(arr[i])) return false;
+  }
+  return true;
+}
+
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
+
+wss.on('connection', (ws) => {
+  wsMeta.set(ws, { roomCode: '', slot: '', isAlive: true });
+
+  ws.on('pong', () => {
+    const m = wsMeta.get(ws);
+    if (m) m.isAlive = true;
+  });
+
+  ws.on('message', (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString('utf8'));
+    } catch {
+      wsSend(ws, { t: 'error', code: 'BAD_JSON', msg: 'Mensagem inválida.' });
+      return;
+    }
+    if (!msg || typeof msg !== 'object') return;
+    const meta = wsMeta.get(ws);
+    if (!meta) return;
+
+    switch (msg.t) {
+      case 'create': {
+        removeFromRoom(ws);
+        const code = makeRoomCode();
+        const name = sanitizePilotName(msg.name, null);
+        const gender = msg.gender === 'F' ? 'F' : 'M';
+        const room = {
+          code,
+          hostSlot: 'P1',
+          started: false,
+          seed: 0,
+          createdAt: Date.now(),
+          players: new Map(),
+        };
+        room.players.set('P1', { ws, slot: 'P1', name, gender });
+        rooms.set(code, room);
+        meta.roomCode = code;
+        meta.slot = 'P1';
+        wsSend(ws, {
+          t: 'room_created',
+          code,
+          slot: 'P1',
+          hostSlot: 'P1',
+          started: false,
+          max: MAX_PLAYERS,
+          players: serializePlayers(room),
+        });
+        break;
+      }
+
+      case 'join': {
+        const code = typeof msg.code === 'string' ? msg.code.trim().toUpperCase().slice(0, 4) : '';
+        const room = rooms.get(code);
+        if (!room) {
+          wsSend(ws, { t: 'error', code: 'NOT_FOUND', msg: 'Sala não encontrada' });
+          return;
+        }
+        // Permite reentrar se já for o mesmo socket
+        if (meta.roomCode === code) {
+          wsSend(ws, {
+            t: 'room_joined',
+            code: room.code,
+            slot: meta.slot,
+            hostSlot: room.hostSlot,
+            started: room.started,
+            max: MAX_PLAYERS,
+            players: serializePlayers(room),
+          });
+          return;
+        }
+        if (room.players.size >= MAX_PLAYERS) {
+          wsSend(ws, { t: 'error', code: 'ROOM_FULL', msg: 'Sala cheia (2/2)' });
+          return;
+        }
+        removeFromRoom(ws);
+        const slot = room.players.has('P1') ? 'P2' : 'P1';
+        const existingNames = new Set(Array.from(room.players.values(), (p) => p.name));
+        const name = sanitizePilotName(msg.name, existingNames);
+        const gender = msg.gender === 'F' ? 'F' : 'M';
+        room.players.set(slot, { ws, slot, name, gender });
+        meta.roomCode = room.code;
+        meta.slot = slot;
+
+        const players = serializePlayers(room);
+        wsSend(ws, {
+          t: 'room_joined',
+          code: room.code,
+          slot,
+          hostSlot: room.hostSlot,
+          started: room.started,
+          max: MAX_PLAYERS,
+          players,
+        });
+        for (const p of room.players.values()) {
+          if (p.ws !== ws) {
+            wsSend(p.ws, {
+              t: 'room_update',
+              code: room.code,
+              hostSlot: room.hostSlot,
+              started: room.started,
+              max: MAX_PLAYERS,
+              players,
+            });
+          }
+        }
+        break;
+      }
+
+      case 'start': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room || meta.slot !== room.hostSlot) return;
+        if (room.players.size < MAX_PLAYERS) {
+          wsSend(ws, { t: 'error', code: 'NEED_PLAYER', msg: 'Aguardando 2º jogador (1/2)' });
+          return;
+        }
+        room.started = true;
+        room.seed = Date.now() & 0xffff;
+        const players = serializePlayers(room);
+        for (const p of room.players.values()) {
+          wsSend(p.ws, { t: 'match_start', code: room.code, seed: room.seed, players });
+        }
+        break;
+      }
+
+      case 'state': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room || !room.started) return;
+        if (!isNumArr(msg.p, 3) || !isNumArr(msg.q, 4)) return;
+        const v = typeof msg.v === 'number' && Number.isFinite(msg.v) ? msg.v : 0;
+        const h = typeof msg.h === 'number' && Number.isFinite(msg.h) ? Math.max(0, Math.min(100, msg.h)) : 100;
+        const n = typeof msg.n === 'number' && Number.isFinite(msg.n) ? Math.max(0, Math.min(100, msg.n)) : 100;
+        const s = typeof msg.s === 'number' && Number.isFinite(msg.s) ? Math.max(0, Math.min(999999, msg.s)) : 0;
+        const f = msg.f ? 1 : 0;
+        const out = { t: 'peer_state', from: meta.slot, p: msg.p, q: msg.q, v, h, n, s, f };
+        for (const p of room.players.values()) {
+          if (p.ws !== ws) wsSend(p.ws, out);
+        }
+        break;
+      }
+
+      case 'event': {
+        const room = meta.roomCode ? rooms.get(meta.roomCode) : null;
+        if (!room || !room.started) return;
+        if (typeof msg.ev !== 'string' || !ALLOWED_MP_EVENTS.has(msg.ev)) return;
+        const out = { t: 'peer_event', from: meta.slot, ev: msg.ev, d: msg.d === undefined ? null : msg.d };
+        for (const p of room.players.values()) {
+          if (p.ws !== ws) wsSend(p.ws, out);
+        }
+        break;
+      }
+
+      case 'leave': {
+        removeFromRoom(ws);
+        break;
+      }
+
+      default:
+        break;
+    }
+  });
+
+  ws.on('close', () => removeFromRoom(ws));
+  ws.on('error', () => removeFromRoom(ws));
+});
+
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    const m = wsMeta.get(ws);
+    if (!m) continue;
+    if (!m.isAlive) {
+      removeFromRoom(ws);
+      ws.terminate();
+      continue;
+    }
+    m.isAlive = false;
+    try { ws.ping(); } catch {}
+  }
+}, 25000);
+heartbeat.unref();
+
 server.listen(PORT, HOST, () => {
   console.log(`Servidor Órbita Neon ouvindo em http://localhost:${PORT}`);
 });
 
 function shutdown(signal) {
   console.log(`Encerrando servidor Órbita Neon (${signal})...`);
+  clearInterval(heartbeat);
+  try { wss.close(); } catch {}
   server.close(() => {
     process.exit(0);
   });

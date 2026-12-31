@@ -108,10 +108,26 @@
   <button id="devBtn" class="aux" title="Informações e barras" aria-label="Informações">INFO</button>
 </div>
 <div id="tutorialBar" aria-live="polite">
-  <span class="tut-badge">MODO TUTORIAL · PILOTO AUTOMÁTICO</span>
+  <span id="tutBadge" class="tut-badge">MODO TUTORIAL · PILOTO AUTOMÁTICO</span>
   <div class="tut-actions">
+    <button id="tutSkipBtn" class="btn tut-btn tut-skip" type="button" data-ui="click">PULAR TUTORIAL</button>
     <button id="tutTakeoverBtn" class="btn tut-btn" type="button" data-ui="click">ASSUMIR CONTROLE</button>
     <button id="tutMenuBtn" class="btn btn-cancel tut-btn" type="button" data-ui="cancel">MENU</button>
+  </div>
+</div>
+<div id="tutOverlay" aria-hidden="true">
+  <canvas id="tutCanvas" aria-hidden="true"></canvas>
+  <div id="tutCard" role="dialog" aria-live="polite" aria-labelledby="tutCardTitle">
+    <div class="tut-card-top">
+      <span id="tutStepLabel" class="tut-step-tag">PASSO 1 / 6</span>
+      <span id="tutStepTopic" class="tut-topic-tag">SENSORES</span>
+    </div>
+    <h3 id="tutCardTitle" class="tut-card-title"></h3>
+    <p id="tutCardBody" class="tut-card-body"></p>
+    <div class="tut-card-foot">
+      <div class="tut-progress"><i id="tutProgressBar"></i></div>
+      <button id="tutNextBtn" class="btn tut-next-btn" type="button" data-ui="click">PRÓXIMO ▸</button>
+    </div>
   </div>
 </div>
 <div id="enemyArrow"><i></i></div>

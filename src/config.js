@@ -171,6 +171,72 @@ export const BH_ZONE_CFG = {
   tutorialSafeMul: 1.35, // margem segura mantida apenas durante o modo Tutorial (× Rw)
 };
 
+// Tutorial interativo guiado com pausas breves no piloto automático (v19)
+export const TUTORIAL_CFG = {
+  firstDelaySec: 1.5,   // voo inicial antes da 1ª pausa guiada
+  gapSec: 2.1,          // voo livre entre passos
+  eventWaitMaxSec: 3.0, // tempo máximo esperando gatilho de evento antes de exibir o passo
+  pauseSec: 3.4,        // duração automática de cada pausa (ou avanço imediato por toque/botão)
+};
+export const TUTORIAL_STEPS = [
+  {
+    id: 'sensors',
+    badge: 'SENSORES EM "V"',
+    title: 'SENSORES SEMPRE ATIVOS',
+    body: 'O "V" ciano aponta o buraco negro e os 3 laranjas mostram os asteroides próximos — traço mais grosso indica maior proximidade.',
+    color: '#48d8ff',
+    kind: 'chevron',
+  },
+  {
+    id: 'camera',
+    badge: 'CÂMERA / VISÃO',
+    title: 'TERCEIRA PESSOA · CABINE · BICO',
+    body: 'Toque em Câmera (ou tecla V / D-pad ↑) para alternar entre Terceira Pessoa, Cabine holográfica e Bico / HUD limpa.',
+    color: '#5dffb2',
+    kind: 'dom',
+    elId: 'btn3Btn',
+    fallbackElId: 'camBtn',
+  },
+  {
+    id: 'combat',
+    badge: 'COMBATE',
+    title: 'MÍSSIL E LASER TÉRMICO',
+    body: 'Míssil na esquerda (botão 2) e tiro principal na direita. O laser cria clarão localizado exatamente no ponto de impacto.',
+    color: '#e26eff',
+    kind: 'dom',
+    elId: 'missileBtn',
+    extraElIds: ['fireBtn'],
+    fallbackKind: 'gun',
+  },
+  {
+    id: 'mobility',
+    badge: 'MOBILIDADE',
+    title: 'NITRO, PILOTO E MODO ORBITAL',
+    body: 'Na direita: Nitro (2), Piloto automático (3) e Orbitar (4). Em órbita (ou D-pad →), o analógico esquerdo gira a câmera ao redor do alvo.',
+    color: '#00f0ff',
+    kind: 'dom',
+    elId: 'orbBtn',
+    extraElIds: ['nitroBtn', 'lockBtn'],
+    fallbackKind: 'rightCluster',
+  },
+  {
+    id: 'diff_shell',
+    badge: 'CASCA DE POEIRA',
+    title: 'FRONTEIRA EXPANSIVA (60 MIN)',
+    body: 'Esta faixa de poeira em órbita cresce ao longo de 60 minutos: quem a atravessa fica menor (0,68×) e mais rápido (1,48×), com reposição automática.',
+    color: '#ffb347',
+    kind: 'diffDust',
+  },
+  {
+    id: 'bh_danger',
+    badge: 'ZONA CRÍTICA',
+    title: 'HORIZONTE FATAL DO BURACO NEGRO',
+    body: 'Perto demais do buraco negro o piloto automático desliga sozinho e encostar no horizonte destrói a nave (protegida apenas no Tutorial).',
+    color: '#ff5a6a',
+    kind: 'blackHole',
+  },
+];
+
 // Configuração do medidor discreto de FPS / frame-time (visível no modo INFO)
 export const PERF_METER_CFG = {
   emaAlpha: 0.15,

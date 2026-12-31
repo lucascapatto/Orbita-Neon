@@ -1085,11 +1085,124 @@ body.playing.tutorial #tutorialBar{display:flex;}
   white-space:nowrap;
 }
 body.baixo #tutorialBar{
-  top:calc(env(safe-area-inset-top, 0px) + 50px);
+  top:calc(env(safe-area-inset-top, 0px) + 46px);
   padding:4px 8px;
-  gap:6px;
+  gap:5px;
+  flex-wrap:nowrap;
 }
-body.baixo #tutorialBar .tut-btn{padding:5px 9px; font-size:9px;}
+body.baixo #tutorialBar .tut-badge{font-size:8.5px; letter-spacing:.08em;}
+body.baixo #tutorialBar .tut-btn{padding:4px 8px; font-size:8.5px; letter-spacing:.1em;}
+body.tut-done #tutSkipBtn{display:none;}
 
-
-
+/* Overlay guiado do Tutorial Interativo (v19) */
+#tutOverlay{
+  position:fixed;
+  inset:0;
+  z-index:11;
+  display:none;
+  pointer-events:none;
+  --tut-col:#48d8ff;
+}
+#tutOverlay.on{
+  display:block;
+  pointer-events:auto;
+}
+#tutCanvas{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  pointer-events:none;
+  display:block;
+}
+#tutCard{
+  position:fixed;
+  z-index:2;
+  pointer-events:auto;
+  width:min(300px, calc(100vw - 28px));
+  padding:11px 13px;
+  border:1.5px solid var(--tut-col);
+  background:linear-gradient(160deg, rgba(6,22,40,.92) 0%, rgba(4,12,24,.95) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,.10),
+    inset 0 0 18px color-mix(in srgb, var(--tut-col) 24%, transparent),
+    0 8px 28px rgba(0,0,0,.62);
+  clip-path:polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  filter:drop-shadow(0 0 10px color-mix(in srgb, var(--tut-col) 38%, transparent));
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+}
+.tut-card-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:5px;
+}
+.tut-step-tag{
+  font:800 9.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.14em;
+  color:var(--tut-col);
+  white-space:nowrap;
+}
+.tut-topic-tag{
+  font:700 8.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.12em;
+  color:rgba(218,242,255,.72);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.tut-card-title{
+  margin:0 0 5px;
+  font:800 12.5px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.08em;
+  color:#f4fcff;
+}
+.tut-card-body{
+  margin:0 0 9px;
+  font:500 11.5px/1.42 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  color:rgba(220,242,255,.88);
+}
+.tut-card-foot{
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+.tut-progress{
+  flex:1;
+  height:4px;
+  background:rgba(255,255,255,.12);
+  border-radius:2px;
+  overflow:hidden;
+}
+.tut-progress > i{
+  display:block;
+  width:100%;
+  height:100%;
+  background:var(--tut-col);
+  box-shadow:0 0 8px var(--tut-col);
+  transform-origin:left center;
+  will-change:transform;
+  transform:scaleX(1);
+}
+.tut-next-btn{
+  padding:6px 12px !important;
+  font-size:9.5px !important;
+  letter-spacing:.12em !important;
+  border-color:var(--tut-col) !important;
+  color:#f5ffff !important;
+  white-space:nowrap;
+}
+#tutorialBar .tut-skip{
+  border-color:rgba(0,229,255,.55);
+  color:#b6f6ff;
+}
+body.baixo #tutCard{
+  width:min(276px, calc(100vw - 440px));
+  max-width:286px;
+  padding:9px 11px;
+}
+body.baixo .tut-card-title{font-size:11px; margin-bottom:4px;}
+body.baixo .tut-card-body{font-size:10.5px; line-height:1.34; margin-bottom:7px;}
+body.baixo .tut-next-btn{padding:5px 10px !important; font-size:9px !important;}

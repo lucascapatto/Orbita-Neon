@@ -30,6 +30,11 @@ const keyMap = { KeyA: 'yl', ArrowLeft: 'left', KeyD: 'yr', ArrowRight: 'right',
 window.addEventListener('keydown', (e) => {
   if (keyMap[e.code]) { input[keyMap[e.code]] = true; e.preventDefault(); }
   if (e.code === 'Space') e.preventDefault();
+  if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && ctx.isTutorialPaused && ctx.isTutorialPaused()) {
+    e.preventDefault();
+    if (ctx.advanceTutorialStep) ctx.advanceTutorialStep();
+    return;
+  }
   if (e.code === 'Escape' && !document.getElementById('info').classList.contains('hidden')) { Sound.init(); Sound.ui_cancel(); ctx.openInfo(false); return; }
   if (e.code === 'Escape' && ctx.state.camMode) { Sound.init(); Sound.ui_cancel(); ctx.setCamMode(false); return; }
   if (e.code === 'Escape' && ctx.state.mode === 'paused' && (cfgPanel.classList.contains('on') || helpPanel.classList.contains('on'))) {
@@ -777,6 +782,8 @@ function pollPad() {
       if (ctx.triggerUiFx) ctx.triggerUiFx(document.getElementById('pauseBtn'), 'click');
       ctx.togglePause();
     }
+  } else if (bA === 1 && !prev[0] && playing && ctx.isTutorialPaused && ctx.isTutorialPaused()) {
+    if (ctx.advanceTutorialStep) ctx.advanceTutorialStep();
   } else if (bA === 1 && !prev[0] && !playing) {
     if (_padUiEl && document.body.contains(_padUiEl)) {
       _padUiEl.click();

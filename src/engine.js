@@ -59,6 +59,8 @@ import {
   SHIP_W,
   SLOW_EDGE,
   START_SHELL,
+  TUTORIAL_CFG,
+  TUTORIAL_STEPS,
   TURN_STOP,
   TURN_STOP_POW,
   VFX_CFG,
@@ -964,7 +966,7 @@ function startGameFaded() {                   // sai da tela inicial / do result
     requestAnimationFrame(() => { curtainTo(0, 720); startFadeBusy = false; });
   });
 }
-// Modo Tutorial / Demo (v17): entra direto em ação com piloto automático jogando sozinho
+// Modo Tutorial / Demo Guiado (v19): piloto automático com pausas curtas e ponteiro em "V"
 function startTutorialFaded() {
   if (startFadeBusy || state.mode === 'playing' || state.mode === 'intro') return;
   startFadeBusy = true;
@@ -979,12 +981,14 @@ function startTutorialFaded() {
     shipState.chase = false;
     shipState.orbit = 0;
     if (tgt) engage(tgt);
-    toast('MODO TUTORIAL', 'PILOTO AUTOMÁTICO ATIVO');
+    startTutorialGuide();
+    toast('MODO TUTORIAL', 'TUTORIAL INTERATIVO INICIADO');
     requestAnimationFrame(() => { curtainTo(0, 620); startFadeBusy = false; });
   });
 }
 function exitTutorialTakeover() {
   if (!state.tutorial) return;
+  stopTutorialGuide();
   state.tutorial = false;
   shipState.attackOn = false;
   shipState.lockT = null;
@@ -994,6 +998,7 @@ function exitTutorialTakeover() {
   toast('CONTROLE MANUAL', 'VOCÊ ASSUMIU A NAVE');
 }
 function returnToMenu() {
+  stopTutorialGuide();
   state.tutorial = false;
   shipState.attackOn = false;
   shipState.lockT = null;
@@ -1006,6 +1011,535 @@ function returnToMenu() {
     setMode('menu');
     requestAnimationFrame(() => curtainTo(0, 560));
   });
+}
+
+/* ---------- Tutorial Interativo Guiado (v19, zero alocações por frame) ---------- */
+const tutState = {
+  active: false,
+  paused: false,
+  done: false,
+  stepIdx: -1,
+  runTimer: 0,
+  pauseElapsed: 0,
+  uiT: 0,
+  targetX: 0,
+  targetY: 0,
+  targetR: 28,
+  pointerVisible: false,
+  color: '#48d8ff',
+  cardX: 0,
+  cardY: 0,
+  cardW: 260,
+  cardH: 130,
+};
+const _tutExtras = [
+  { x: 0, y: 0, r: 0, active: false },
+  { x: 0, y: 0, r: 0, active: false },
+  { x: 0, y: 0, r: 0, active: false },
+];
+const _tutWorldTmp = new T.Vector3();
+const _tutProjTmp = { x: 0, y: 0, ok: false, inView: false };
+const _tutTouchIds = ['btn3Btn', 'lockBtn', 'btn4Btn', 'orbBtn', 'missileBtn', 'nitroBtn'];
+let tutOverlayEl = null, tutCanvasEl = null, tutG = null, tutCardEl = null;
+let tutStepLabelEl = null, tutStepTopicEl = null, tutCardTitleEl = null, tutCardBodyEl = null;
+let tutProgressBarEl = null, tutBadgeEl = null, tutBarEl = null;
+let tutW = 0, tutH = 0, tutDpr = 1;
+
+function ensureTutDom() {
+  if (tutOverlayEl) return true;
+  tutOverlayEl = document.getElementById('tutOverlay');
+  tutCanvasEl = document.getElementById('tutCanvas');
+  tutG = tutCanvasEl ? tutCanvasEl.getContext('2d') : null;
+  tutCardEl = document.getElementById('tutCard');
+  tutStepLabelEl = document.getElementById('tutStepLabel');
+  tutStepTopicEl = document.getElementById('tutStepTopic');
+  tutCardTitleEl = document.getElementById('tutCardTitle');
+  tutCardBodyEl = document.getElementById('tutCardBody');
+  tutProgressBarEl = document.getElementById('tutProgressBar');
+  tutBadgeEl = document.getElementById('tutBadge');
+  tutBarEl = document.getElementById('tutorialBar');
+  return !!(tutOverlayEl && tutCanvasEl && tutG && tutCardEl);
+}
+
+function clearTutCanvas() {
+  if (tutG && tutW > 0 && tutH > 0) {
+    tutG.setTransform(tutDpr, 0, 0, tutDpr, 0, 0);
+    tutG.clearRect(0, 0, tutW, tutH);
+  }
+}
+
+function isTutorialPaused() {
+  return !!(state.mode === 'playing' && state.tutorial && tutState.active && tutState.paused);
+}
+
+function resolveTutorialTarget(step, W, H) {
+  _tutExtras[0].active = false;
+  _tutExtras[1].active = false;
+  _tutExtras[2].active = false;
+  let tx = W * 0.5, ty = H * 0.42, tr = 30;
+  const touchVisible = !!(ctx.touchEl && ctx.touchEl.classList.contains('on') && !document.body.classList.contains('padoff'));
+
+  if (step.kind === 'chevron') {
+    let ch = null;
+    for (let i = 0; i < 3; i++) {
+      if (_hudSymState.chevrons.asteroids[i] && _hudSymState.chevrons.asteroids[i].visible) {
+        ch = _hudSymState.chevrons.asteroids[i];
+        break;
+      }
+    }
+    if (!ch && _hudSymState.chevrons.blackHole && _hudSymState.chevrons.blackHole.visible) {
+      ch = _hudSymState.chevrons.blackHole;
+    }
+    if (!ch) {
+      drawAim(0, true);
+      for (let i = 0; i < 3; i++) {
+        if (_hudSymState.chevrons.asteroids[i] && _hudSymState.chevrons.asteroids[i].visible) {
+          ch = _hudSymState.chevrons.asteroids[i];
+          break;
+        }
+      }
+      if (!ch && _hudSymState.chevrons.blackHole && _hudSymState.chevrons.blackHole.visible) {
+        ch = _hudSymState.chevrons.blackHole;
+      }
+    }
+    if (ch) {
+      tx = ch.x; ty = ch.y; tr = 24;
+      let ei = 0;
+      for (let i = 0; i < 3 && ei < 3; i++) {
+        const other = _hudSymState.chevrons.asteroids[i];
+        if (other && other.visible && other !== ch) {
+          _tutExtras[ei].x = other.x; _tutExtras[ei].y = other.y; _tutExtras[ei].r = 20; _tutExtras[ei].active = true;
+          ei++;
+        }
+      }
+      const bhCh = _hudSymState.chevrons.blackHole;
+      if (bhCh && bhCh.visible && bhCh !== ch && ei < 3) {
+        _tutExtras[ei].x = bhCh.x; _tutExtras[ei].y = bhCh.y; _tutExtras[ei].r = 22; _tutExtras[ei].active = true;
+      }
+    } else {
+      tx = W * 0.34; ty = H * 0.32; tr = 24;
+    }
+  } else if (step.kind === 'dom') {
+    let el = touchVisible && step.elId ? document.getElementById(step.elId) : null;
+    let rect = el ? el.getBoundingClientRect() : null;
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      el = step.fallbackElId ? document.getElementById(step.fallbackElId) : null;
+      rect = el ? el.getBoundingClientRect() : null;
+    }
+    if (rect && rect.width > 0 && rect.height > 0) {
+      tx = rect.left + rect.width * 0.5;
+      ty = rect.top + rect.height * 0.5;
+      tr = Math.max(rect.width, rect.height) * 0.56;
+      if (touchVisible && step.extraElIds) {
+        let ei = 0;
+        for (let i = 0; i < step.extraElIds.length && ei < 3; i++) {
+          const exEl = document.getElementById(step.extraElIds[i]);
+          if (!exEl) continue;
+          const er = exEl.getBoundingClientRect();
+          if (er.width > 0 && er.height > 0) {
+            _tutExtras[ei].x = er.left + er.width * 0.5;
+            _tutExtras[ei].y = er.top + er.height * 0.5;
+            _tutExtras[ei].r = Math.max(er.width, er.height) * 0.54;
+            _tutExtras[ei].active = true;
+            ei++;
+          }
+        }
+      }
+    } else if (step.fallbackKind === 'gun') {
+      tx = _hudSymState.gun.x || W * 0.5;
+      ty = _hudSymState.gun.y || H * 0.48;
+      tr = 30;
+    } else if (step.fallbackKind === 'rightCluster') {
+      tx = W * 0.78; ty = H * 0.58; tr = 34;
+    }
+  } else if (step.kind === 'diffDust') {
+    let bestD2 = Infinity, found = false;
+    const sx = ctx.ship.position.x, sy = ctx.ship.position.y, sz = ctx.ship.position.z;
+    ctx.camera.updateMatrixWorld();
+    for (let i = 0; i < ctx.dust.length; i++) {
+      const d = ctx.dust[i];
+      if (!d || !d.isDiffDust || !d.mesh) continue;
+      project3DTo2D(d.mesh.position, _tutProjTmp, W, H);
+      if (!_tutProjTmp.ok || !_tutProjTmp.inView) continue;
+      if (_tutProjTmp.x < W * 0.22 || _tutProjTmp.x > W * 0.78 || _tutProjTmp.y < H * 0.24 || _tutProjTmp.y > H * 0.72) continue;
+      const dx = d.mesh.position.x - sx, dy = d.mesh.position.y - sy, dz = d.mesh.position.z - sz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        tx = _tutProjTmp.x;
+        ty = _tutProjTmp.y;
+        tr = 34;
+        found = true;
+      }
+    }
+    if (!found) {
+      const Rs = shellR();
+      _tutWorldTmp.copy(ctx.ship.position).addScaledVector(shipState.fwd, 8).normalize().multiplyScalar(Rs * (state.diffShell || 1));
+      project3DTo2D(_tutWorldTmp, _tutProjTmp, W, H);
+      if (_tutProjTmp.ok && _tutProjTmp.inView && _tutProjTmp.x > W * 0.16 && _tutProjTmp.x < W * 0.84 && _tutProjTmp.y > H * 0.20 && _tutProjTmp.y < H * 0.78) {
+        tx = _tutProjTmp.x; ty = _tutProjTmp.y; tr = 36;
+      } else {
+        tx = W * 0.5; ty = H * 0.38; tr = 36;
+      }
+    }
+  } else if (step.kind === 'blackHole') {
+    let found = false;
+    if (ctx.bh) {
+      ctx.bh.getWorldPosition(_tutWorldTmp);
+      ctx.camera.updateMatrixWorld();
+      project3DTo2D(_tutWorldTmp, _tutProjTmp, W, H);
+      if (_tutProjTmp.ok && _tutProjTmp.inView && _tutProjTmp.x > W * 0.12 && _tutProjTmp.x < W * 0.88 && _tutProjTmp.y > H * 0.18 && _tutProjTmp.y < H * 0.80) {
+        tx = _tutProjTmp.x;
+        ty = _tutProjTmp.y;
+        tr = clamp(Math.min(W, H) * 0.12, 34, 58);
+        found = true;
+      }
+    }
+    if (!found) {
+      const bhCh = _hudSymState.chevrons.blackHole;
+      if (bhCh && bhCh.visible) { tx = bhCh.x; ty = bhCh.y; tr = 28; }
+      else { tx = W * 0.5; ty = H * 0.40; tr = 40; }
+    }
+  }
+
+  tutState.targetX = clamp(tx, 28, W - 28);
+  tutState.targetY = clamp(ty, 28, H - 28);
+  tutState.targetR = tr;
+}
+
+function layoutTutorialCard(W, H) {
+  if (!tutCardEl) return;
+  const cw = tutCardEl.offsetWidth || 268;
+  const ch = tutCardEl.offsetHeight || 132;
+  const isTouch = document.body.classList.contains('touch') && !document.body.classList.contains('padoff');
+  const isLow = document.body.classList.contains('baixo') || H < 500;
+  const lowTouchLand = isLow && isTouch && W > H;
+  const barRect = tutBarEl ? tutBarEl.getBoundingClientRect() : null;
+  const barBottom = (barRect && barRect.bottom > 0) ? barRect.bottom : (isLow ? 82 : 112);
+
+  let safeL, safeR, safeTop, safeBot;
+  if (lowTouchLand) {
+    // Mantém #tutCard estritamente na coluna central livre dos 2 clusters #touch em 896x414
+    safeL = 216;
+    safeR = W - 216;
+    safeTop = Math.max(88, barBottom + 10);
+    safeBot = H - 14;
+  } else {
+    safeL = 14;
+    safeR = W - 14;
+    safeTop = Math.max(118, barBottom + 12);
+    let touchMinTop = H - 24;
+    if (isTouch) {
+      for (let i = 0; i < _tutTouchIds.length; i++) {
+        const el = document.getElementById(_tutTouchIds[i]);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.top < touchMinTop) touchMinTop = r.top;
+      }
+      safeBot = Math.min(H - 220, touchMinTop - 16);
+    } else {
+      safeBot = H - 24;
+    }
+  }
+
+  const maxX = Math.max(safeL, safeR - cw);
+  const maxY = Math.max(safeTop, safeBot - ch);
+  const tx = tutState.targetX, ty = tutState.targetY, pad = tutState.targetR + 18;
+
+  // Avalia candidatas sem alocar array (escolhe a posição segura mais afastada do alvo)
+  let bestX = safeL, bestY = safeTop, bestScore = -1e9;
+  const tryCand = (cx, cy) => {
+    const x = clamp(cx, safeL, maxX);
+    const y = clamp(cy, safeTop, maxY);
+    const nearX = Math.max(x, Math.min(tx, x + cw));
+    const nearY = Math.max(y, Math.min(ty, y + ch));
+    const d = Math.hypot(tx - nearX, ty - nearY);
+    const score = d >= pad ? (2000 - Math.abs(y - (safeTop + safeBot - ch) * 0.5) * 0.1 + Math.min(d, 140)) : (d - 1000);
+    if (score > bestScore) { bestScore = score; bestX = x; bestY = y; }
+  };
+
+  if (lowTouchLand) {
+    const midX = (safeL + safeR - cw) * 0.5;
+    tryCand(safeL, safeTop);
+    tryCand(safeR - cw, safeTop);
+    tryCand(safeL, maxY);
+    tryCand(safeR - cw, maxY);
+    tryCand(midX, safeTop);
+    tryCand(midX, maxY);
+  } else {
+    const midX = (safeL + safeR - cw) * 0.5;
+    tryCand(midX, safeTop);
+    tryCand(midX, maxY);
+    tryCand(midX, ty - pad - ch);
+    tryCand(midX, ty + pad);
+  }
+
+  tutState.cardX = bestX;
+  tutState.cardY = bestY;
+  tutState.cardW = cw;
+  tutState.cardH = ch;
+  tutCardEl.style.left = Math.round(bestX) + 'px';
+  tutCardEl.style.top = Math.round(bestY) + 'px';
+}
+
+function drawTutorialOverlay() {
+  if (!ensureTutDom() || !tutState.paused) return;
+  const W = window.innerWidth || ctx.FRAME_W || 414;
+  const H = window.innerHeight || ctx.FRAME_H || 896;
+  const dpr = Math.min(HUD_CFG.maxDpr, window.devicePixelRatio || 1);
+  if (W !== tutW || H !== tutH || dpr !== tutDpr) {
+    tutW = W; tutH = H; tutDpr = dpr;
+    tutCanvasEl.width = Math.round(W * dpr);
+    tutCanvasEl.height = Math.round(H * dpr);
+  }
+  const g = tutG;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+
+  const tx = tutState.targetX, ty = tutState.targetY, tr = tutState.targetR;
+  const col = tutState.color;
+  const pulse = 0.5 + 0.5 * Math.sin(tutState.uiT * 6.0);
+
+  // 1) Escurecimento suave com recorte evenodd no alvo principal e extras
+  g.save();
+  g.fillStyle = 'rgba(2, 8, 22, 0.44)';
+  g.beginPath();
+  g.rect(0, 0, W, H);
+  g.moveTo(tx + tr + 6, ty);
+  g.arc(tx, ty, tr + 6, 0, Math.PI * 2, true);
+  for (let i = 0; i < 3; i++) {
+    const ex = _tutExtras[i];
+    if (!ex.active) continue;
+    g.moveTo(ex.x + ex.r + 5, ex.y);
+    g.arc(ex.x, ex.y, ex.r + 5, 0, Math.PI * 2, true);
+  }
+  g.fill('evenodd');
+  g.restore();
+
+  // 2) Anéis luminosos sutis no alvo principal e extras
+  g.save();
+  g.strokeStyle = col;
+  g.lineWidth = 2.2;
+  g.shadowColor = col;
+  g.shadowBlur = 10 + pulse * 8;
+  g.globalAlpha = 0.82 + pulse * 0.18;
+  g.beginPath();
+  g.arc(tx, ty, tr + 4 + pulse * 3, 0, Math.PI * 2);
+  g.stroke();
+
+  g.lineWidth = 1.4;
+  g.shadowBlur = 5;
+  g.globalAlpha = 0.55 + pulse * 0.2;
+  for (let i = 0; i < 3; i++) {
+    const ex = _tutExtras[i];
+    if (!ex.active) continue;
+    g.beginPath();
+    g.arc(ex.x, ex.y, ex.r + 3, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.restore();
+
+  // 3) Ponteiro duplo em "V" (chevron aberto) partindo da direção do card até o alvo
+  const cardCx = tutState.cardX + tutState.cardW * 0.5;
+  const cardCy = tutState.cardY + tutState.cardH * 0.5;
+  let dx = tx - cardCx, dy = ty - cardCy;
+  if (Math.hypot(dx, dy) < 1) { dx = 0; dy = 1; }
+  const ang = Math.atan2(dy, dx);
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+
+  const distOff = tr + 18 + (1 - pulse) * 9;
+  const px = clamp(tx - ca * distOff, 18, W - 18);
+  const py = clamp(ty - sa * distOff, 18, H - 18);
+
+  // Linha guia tracejada da borda do card até o ponteiro
+  const startX = clamp(cardCx, tutState.cardX + 10, tutState.cardX + tutState.cardW - 10);
+  const startY = clamp(cardCy, tutState.cardY + 10, tutState.cardY + tutState.cardH - 10);
+  const guideDist = Math.hypot(px - startX, py - startY);
+  if (guideDist > tr * 0.5 + 24) {
+    g.save();
+    g.strokeStyle = col;
+    g.globalAlpha = 0.48;
+    g.lineWidth = 1.5;
+    g.setLineDash([5, 6]);
+    g.beginPath();
+    g.moveTo(startX, startY);
+    g.lineTo(px - ca * 14, py - sa * 14);
+    g.stroke();
+    g.restore();
+  }
+
+  // Eco traseiro + chevron principal nítido apontando para o alvo
+  g.save();
+  g.globalAlpha = 0.45 + pulse * 0.2;
+  drawChevronV(g, px - ca * 12, py - sa * 12, ang, 16, 2.2, col, 6);
+  g.restore();
+  drawChevronV(g, px, py, ang, 22, 3.6, col, 14);
+  tutState.pointerVisible = true;
+}
+
+function updateTutBadge() {
+  if (!tutBadgeEl) return;
+  if (tutState.done) {
+    tutBadgeEl.textContent = 'TUTORIAL CONCLUÍDO · DEMO LIVRE';
+  } else {
+    const shown = Math.max(0, tutState.stepIdx + 1);
+    tutBadgeEl.textContent = 'TUTORIAL GUIADO · ' + shown + '/' + TUTORIAL_STEPS.length;
+  }
+}
+
+function startTutorialGuide() {
+  ensureTutDom();
+  tutState.active = true;
+  tutState.paused = false;
+  tutState.done = false;
+  tutState.stepIdx = -1;
+  tutState.runTimer = 0;
+  tutState.pauseElapsed = 0;
+  tutState.uiT = 0;
+  tutState.pointerVisible = false;
+  document.body.classList.remove('tut-done');
+  if (tutOverlayEl) {
+    tutOverlayEl.classList.remove('on');
+    tutOverlayEl.setAttribute('aria-hidden', 'true');
+  }
+  clearTutCanvas();
+  updateTutBadge();
+}
+
+function finishTutorialGuide(skipped) {
+  tutState.paused = false;
+  tutState.done = true;
+  tutState.pointerVisible = false;
+  document.body.classList.add('tut-done');
+  if (tutOverlayEl) {
+    tutOverlayEl.classList.remove('on');
+    tutOverlayEl.setAttribute('aria-hidden', 'true');
+  }
+  clearTutCanvas();
+  updateTutBadge();
+  toast(
+    skipped ? 'TUTORIAL PULADO' : 'TUTORIAL CONCLUÍDO',
+    'DEMO LIVRE COM PILOTO AUTOMÁTICO'
+  );
+}
+
+function enterTutorialStep(idx) {
+  if (!ensureTutDom() || idx < 0 || idx >= TUTORIAL_STEPS.length) return;
+  const step = TUTORIAL_STEPS[idx];
+  tutState.active = true;
+  tutState.done = false;
+  tutState.paused = true;
+  tutState.stepIdx = idx;
+  tutState.pauseElapsed = 0;
+  tutState.color = step.color || '#48d8ff';
+  document.body.classList.remove('tut-done');
+
+  tutOverlayEl.style.setProperty('--tut-col', tutState.color);
+  if (tutStepLabelEl) tutStepLabelEl.textContent = 'PASSO ' + (idx + 1) + ' / ' + TUTORIAL_STEPS.length;
+  if (tutStepTopicEl) tutStepTopicEl.textContent = step.badge;
+  if (tutCardTitleEl) tutCardTitleEl.textContent = step.title;
+  if (tutCardBodyEl) tutCardBodyEl.textContent = step.body;
+  if (tutProgressBarEl) tutProgressBarEl.style.transform = 'scaleX(1)';
+  updateTutBadge();
+
+  tutOverlayEl.classList.add('on');
+  tutOverlayEl.setAttribute('aria-hidden', 'false');
+
+  const W = window.innerWidth || ctx.FRAME_W || 414;
+  const H = window.innerHeight || ctx.FRAME_H || 896;
+  resolveTutorialTarget(step, W, H);
+  layoutTutorialCard(W, H);
+  drawTutorialOverlay();
+  Sound.ui_hover();
+}
+
+function advanceTutorialStep() {
+  if (!tutState.active) return;
+  if (tutOverlayEl) {
+    tutOverlayEl.classList.remove('on');
+    tutOverlayEl.setAttribute('aria-hidden', 'true');
+  }
+  clearTutCanvas();
+  tutState.paused = false;
+  tutState.pointerVisible = false;
+  tutState.runTimer = 0;
+  tutState.pauseElapsed = 0;
+  if (tutState.stepIdx >= TUTORIAL_STEPS.length - 1) {
+    finishTutorialGuide(false);
+  }
+}
+
+function skipTutorialGuide() {
+  if (!state.tutorial) return;
+  tutState.active = true;
+  finishTutorialGuide(true);
+}
+
+function stopTutorialGuide() {
+  tutState.active = false;
+  tutState.paused = false;
+  tutState.done = false;
+  tutState.stepIdx = -1;
+  tutState.runTimer = 0;
+  tutState.pauseElapsed = 0;
+  tutState.pointerVisible = false;
+  document.body.classList.remove('tut-done');
+  if (tutOverlayEl) {
+    tutOverlayEl.classList.remove('on');
+    tutOverlayEl.setAttribute('aria-hidden', 'true');
+  }
+  clearTutCanvas();
+}
+
+function updateTutorialGuide(dt) {
+  if (!tutState.active || state.mode !== 'playing' || !state.tutorial) return;
+  if (tutState.paused) {
+    tutState.uiT += dt;
+    tutState.pauseElapsed += dt;
+    if (tutProgressBarEl) {
+      const frac = clamp(1 - tutState.pauseElapsed / TUTORIAL_CFG.pauseSec, 0, 1);
+      tutProgressBarEl.style.transform = 'scaleX(' + frac.toFixed(4) + ')';
+    }
+    drawTutorialOverlay();
+    if (tutState.pauseElapsed >= TUTORIAL_CFG.pauseSec) {
+      advanceTutorialStep();
+    }
+    return;
+  }
+  if (tutState.done) return;
+  const nextIdx = tutState.stepIdx + 1;
+  if (nextIdx >= TUTORIAL_STEPS.length) return;
+  tutState.runTimer += dt;
+  const minDelay = nextIdx === 0 ? TUTORIAL_CFG.firstDelaySec : TUTORIAL_CFG.gapSec;
+  if (tutState.runTimer < minDelay) return;
+
+  let ready = true;
+  if (nextIdx === 0) {
+    const hasCh = !!(_hudSymState.chevrons.blackHole.visible || _hudSymState.chevrons.asteroids[0].visible);
+    ready = hasCh || tutState.runTimer >= minDelay + TUTORIAL_CFG.eventWaitMaxSec * 0.45;
+  } else if (nextIdx === 2) {
+    ready = (state.fireCD > 0 || state.kills > 0) || tutState.runTimer >= minDelay + TUTORIAL_CFG.eventWaitMaxSec * 0.5;
+  }
+  if (ready) enterTutorialStep(nextIdx);
+}
+
+function getTutorialState() {
+  return {
+    active: tutState.active,
+    paused: tutState.paused,
+    done: tutState.done,
+    stepIdx: tutState.stepIdx,
+    stepId: tutState.stepIdx >= 0 && tutState.stepIdx < TUTORIAL_STEPS.length ? TUTORIAL_STEPS[tutState.stepIdx].id : null,
+    targetX: tutState.targetX,
+    targetY: tutState.targetY,
+    targetR: tutState.targetR,
+    pointerVisible: tutState.pointerVisible,
+    cardX: tutState.cardX,
+    cardY: tutState.cardY,
+    cardW: tutState.cardW,
+    cardH: tutState.cardH,
+    pauseElapsed: tutState.pauseElapsed,
+  };
 }
 
 /* ---------- modo câmera (desenvolvedor): o jogo fica em pause e a câmera roda livre ao redor do buraco negro ---------- */
@@ -1106,6 +1640,7 @@ function resetGame() {
 }
 
 function startGame() {
+  stopTutorialGuide();
   state.tutorial = false;
   Sound.init();
   Sound.setDrone(1);
@@ -1143,6 +1678,7 @@ function startVictoryDive() {
 }
 
 function gameOver(kind) {                       // 'dead' (padrão) | 'win' | 'time'
+  stopTutorialGuide();
   const win = kind === 'win', timeout = kind === 'time';
   shipState.alive = false;
   if (state.score > state.best) {
@@ -2662,6 +3198,8 @@ function update(dt) {
     accelExp,
     addScore,
     addShake,
+    advanceTutorialStep,
+    isTutorialPaused,
     astRadius,
     astRate,
     bossState,
@@ -2889,13 +3427,17 @@ function loop() {
     }
   }
   ctx.pollPad();
+  const tutFrozen = state.mode === 'playing' && state.tutorial && tutState.paused;
   if (state.mode !== 'paused') {
-    let simDt = dt;
-    if (state.hitstop > 0) {
-      state.hitstop = Math.max(0, state.hitstop - dt);
-      simDt = dt * VFX_CFG.hitstop.slowScale;
+    if (!tutFrozen) {
+      let simDt = dt;
+      if (state.hitstop > 0) {
+        state.hitstop = Math.max(0, state.hitstop - dt);
+        simDt = dt * VFX_CFG.hitstop.slowScale;
+      }
+      update(simDt);
     }
-    update(simDt);
+    if (state.mode === 'playing' && state.tutorial) updateTutorialGuide(dt);
   }
   if (state.camMode) applyCamMode();
   ctx.render();
@@ -2916,8 +3458,8 @@ function tryAutoFullscreen() {
   } catch (err) { /* navegador bloqueou ou não suporta */ }
 }
 
-/* ---------- botões e feedback audiovisual de UI (v17) ---------- */
-const UI_BTN_SEL = '.btn, #pauseOpts > button, #utils button, #devPanel button, #tutorialBar button';
+/* ---------- botões e feedback audiovisual de UI (v19) ---------- */
+const UI_BTN_SEL = '.btn, #pauseOpts > button, #utils button, #devPanel button, #tutorialBar button, #tutCard button';
 const _uiFlashTimers = new WeakMap();
 function triggerUiFx(el, kind) {
   const k = kind || 'click';
@@ -2967,8 +3509,27 @@ document.addEventListener('click', (e) => {
 
 $('startBtn').addEventListener('click', () => { tryAutoFullscreen(); startGameFaded(); });
 { const tb = document.getElementById('tutorialBtn'); if (tb) tb.addEventListener('click', () => { tryAutoFullscreen(); startTutorialFaded(); }); }
+{ const ts = document.getElementById('tutSkipBtn'); if (ts) ts.addEventListener('click', () => { skipTutorialGuide(); ts.blur(); }); }
 { const tt = document.getElementById('tutTakeoverBtn'); if (tt) tt.addEventListener('click', () => { exitTutorialTakeover(); tt.blur(); }); }
 { const tm = document.getElementById('tutMenuBtn'); if (tm) tm.addEventListener('click', () => { returnToMenu(); tm.blur(); }); }
+{
+  const tn = document.getElementById('tutNextBtn');
+  if (tn) tn.addEventListener('click', (e) => { e.stopPropagation(); advanceTutorialStep(); tn.blur(); });
+  const to = document.getElementById('tutOverlay');
+  if (to) to.addEventListener('click', (e) => {
+    if (tutState.paused && !e.target.closest('#tutCard')) advanceTutorialStep();
+  });
+  window.addEventListener('resize', () => {
+    if (!tutState.paused || !ensureTutDom()) return;
+    const step = TUTORIAL_STEPS[tutState.stepIdx];
+    if (!step) return;
+    const W = window.innerWidth || ctx.FRAME_W || 414;
+    const H = window.innerHeight || ctx.FRAME_H || 896;
+    resolveTutorialTarget(step, W, H);
+    layoutTutorialCard(W, H);
+    drawTutorialOverlay();
+  });
+}
 { const cb = document.getElementById('camBtn'); if (cb) cb.addEventListener('click', () => { cycleCamView(); cb.blur(); }); }
 {
   const b3 = document.getElementById('btn3Btn');
@@ -3026,6 +3587,7 @@ window.__HORIZONTE__ = {
   get bulletCount() { return ctx.bullets.filter((b) => b.alive).length; },
   findTarget, unbind: ctx.unbind, grains: ctx.grains, toggleOrbit, toggleLock, toggleChase, lockCandidate, cycleTarget, pad: ctx.pad, pollPad: ctx.pollPad,
   cycleCamView, startTutorialFaded, exitTutorialTakeover, returnToMenu, endIntro,
+  getTutorialState, triggerTutorialStep: enterTutorialStep, advanceTutorialStep, skipTutorialGuide, TUTORIAL_STEPS,
   getDiffDustCount: ctx.getDiffDustCount, diffShellMesh: ctx.diffShellMesh, DIFF_SHELL_CFG,
   BH_ZONE_CFG, disk: ctx.disk, photonRing: ctx.photonRing, bhFatalR, bhCritR,
   getOffscreenNear3: () => _offAst3,

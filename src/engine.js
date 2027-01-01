@@ -2956,8 +2956,8 @@ function update(dt) {
   if (fpMode && state.camView === 1) {
     const aspect = Math.max(0.35, ctx.camera.aspect || ((window.innerWidth || 896) / Math.max(1, window.innerHeight || 414)));
     const fpBase = aspect >= 1.2
-      ? 72
-      : clamp(2 * Math.atan(Math.tan(44 * Math.PI / 180) / aspect) * 180 / Math.PI, 72, 116);
+      ? 76
+      : clamp(2 * Math.atan(Math.tan(44 * Math.PI / 180) / aspect) * 180 / Math.PI, 76, 108);
     targetFov = fpBase + (state.nitroOn ? 4.0 : 0) + spdFrac * 4.0;
   }
   ctx.camera.fov = damp(ctx.camera.fov, targetFov, fpMode ? 6.0 : 1.5, dt);
@@ -3082,16 +3082,16 @@ function update(dt) {
       const U = _camU.set(0, 1, 0).applyQuaternion(ss.q);
       const Rgt = _orbR.crossVectors(F, U).normalize();
       if (state.camView === 1) {
-        // Cabine 1ª pessoa Raised Seat (v27): olhos em pilotAnchor (0.78 m acima do assento, 0.15 m acima do topo do painel, 0.55 m do console)
+        // Cabine 1ª pessoa Raised Seat (v28): olhos em pilotAnchor acima da borda frontal do painel (0.88 m) alinhada ao bico
         const aspect = Math.max(0.35, ctx.camera.aspect || ((window.innerWidth || 896) / Math.max(1, window.innerHeight || 414)));
-        const zPortraitBack = aspect < 1.2 ? -0.18 : 0;
+        const zPortraitBack = aspect < 1.2 ? -0.20 : 0;
         _cP.copy(ctx.ship.position)
-          .addScaledVector(F, (1.44 + zPortraitBack - _fpRecoilZ * 0.06) * drawS)
-          .addScaledVector(U, (1.19 + _fpSwayY * 0.025) * drawS)
-          .addScaledVector(Rgt, _fpSwayX * 0.035 * drawS);
+          .addScaledVector(F, (1.40 + zPortraitBack - _fpRecoilZ * 0.055) * drawS)
+          .addScaledVector(U, (1.13 + _fpSwayY * 0.024) * drawS)
+          .addScaledVector(Rgt, _fpSwayX * 0.032 * drawS);
         _cT.copy(_cP)
           .addScaledVector(F, 20)
-          .addScaledVector(U, (aspect < 1.2 ? -0.25 : -0.10) + _fpSwayY * 0.14);
+          .addScaledVector(U, (aspect < 1.2 ? -0.85 : -1.20) + _fpSwayY * 0.14);
         _shakeQ.setFromAxisAngle(F, _fpRoll * 0.85);
         _cUp.copy(U).applyQuaternion(_shakeQ);
         if (ctx.updateCockpitRig) {

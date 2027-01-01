@@ -831,10 +831,10 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
   box(0.024, 0.04, 0.24, gloveGlowMat, pilotExternalGroup, 0, 0.89, 0.0);
   grp.add(pilotExternalGroup);
 
-  // ---- cockpit interno 1ª pessoa (Raised Seat, v27) — criado apenas para a própria nave do jogador (zero duplicação)
+  // ---- cockpit interno 1ª pessoa (Raised Seat Realista, v28) — criado apenas para a própria nave do jogador (zero duplicação)
   const pilotAnchor = new T.Group();
   pilotAnchor.name = 'pilotAnchor';
-  pilotAnchor.position.set(0, 1.20, 1.50); // 0.78 m acima do assento (0.42) e 0.15 m acima do topo do painel (1.05)
+  pilotAnchor.position.set(0, 1.13, 1.40); // assento elevado acima da borda frontal do painel (0.88 m), alinhado à raiz do bico
   grp.add(pilotAnchor);
 
   let cockpitGroup = null;
@@ -844,6 +844,41 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
     cockpitGroup.name = 'cockpitGroup';
     cockpitGroup.visible = false; // exibido apenas em 1ª pessoa (modo Cabine)
     grp.add(cockpitGroup);
+
+    // Helpers locais (executados uma única vez) para perfis chanfrados em ExtrudeGeometry
+    const mkExtrudeXZ = (pts, depth, bevel, curveSegs = 2) => {
+      const sh = new T.Shape();
+      pts.forEach((p, i) => { if (i === 0) sh.moveTo(p[0], -p[1]); else sh.lineTo(p[0], -p[1]); });
+      sh.closePath();
+      const g = new T.ExtrudeGeometry(sh, {
+        depth,
+        bevelEnabled: bevel > 0,
+        bevelThickness: bevel,
+        bevelSize: bevel,
+        bevelSegments: 2,
+        steps: 1,
+        curveSegments: curveSegs,
+      });
+      g.rotateX(-Math.PI / 2);
+      g.computeVertexNormals();
+      return g;
+    };
+    const mkExtrudeXY = (pts, depth, bevel, curveSegs = 2) => {
+      const sh = new T.Shape();
+      pts.forEach((p, i) => { if (i === 0) sh.moveTo(p[0], p[1]); else sh.lineTo(p[0], p[1]); });
+      sh.closePath();
+      const g = new T.ExtrudeGeometry(sh, {
+        depth,
+        bevelEnabled: bevel > 0,
+        bevelThickness: bevel,
+        bevelSize: bevel,
+        bevelSegments: 2,
+        steps: 1,
+        curveSegments: curveSegs,
+      });
+      g.computeVertexNormals();
+      return g;
+    };
 
     // Atlas de textura único para os 3 mostradores holográficos (384×96, zero alocações por frame)
     const dashCv = document.createElement('canvas');
@@ -869,77 +904,205 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
       side: T.DoubleSide,
     });
 
-    // Materiais foscos suaves exclusivos do interior do cockpit (sem bumpMap ruidoso de perto)
+    // Materiais internos foscos lisos (sem bumpMap, roughnessMap ou metalnessMap do casco externo)
+    const cockpitFloorMat = new T.MeshStandardMaterial({
+      color: enemy ? 0x100507 : 0x070a0f,
+      metalness: 0.08,
+      roughness: 0.94,
+      envMapIntensity: 0.20,
+      side: T.DoubleSide,
+    });
     const cockpitDarkMat = new T.MeshStandardMaterial({
-      color: enemy ? 0x1e090c : 0x0f141c,
-      metalness: 0.25,
-      roughness: 0.78,
-      envMapIntensity: 0.75,
+      color: enemy ? 0x16070a : 0x0b0f16,
+      metalness: 0.18,
+      roughness: 0.84,
+      envMapIntensity: 0.55,
       side: T.DoubleSide,
     });
     const cockpitPanelMat = new T.MeshStandardMaterial({
-      color: enemy ? 0x3a1016 : 0x1c2430,
-      metalness: 0.32,
-      roughness: 0.66,
-      envMapIntensity: 0.95,
+      color: enemy ? 0x240a0f : 0x141b26,
+      metalness: 0.28,
+      roughness: 0.72,
+      envMapIntensity: 0.75,
       side: T.DoubleSide,
     });
 
-    // Console central compacto em z = 2.05 (distância olho → painel = 0.55 m exatos)
-    // Glareshield fino e baixo (y = 1.005 m) para a ponta fina do bico aparecer logo acima apontando para o buraco negro!
-    const dashBase = box(0.72, 0.22, 0.20, cockpitDarkMat, cockpitGroup, 0, 0.865, 2.09);
-    edges(dashBase, frameMat);
-    const glareCenter = box(0.46, 0.020, 0.14, cockpitPanelMat, cockpitGroup, 0, 0.992, 2.05);
-    edges(glareCenter, frameMat);
-    box(0.44, 0.006, 0.010, glowMat, cockpitGroup, 0, 1.004, 1.985);
-    // Abas laterais inclinadas acompanhando a curva dos mostradores
+    // ---- Banheira e assoalho interno preto fosco (elimina vazamento do bumpMap metálico externo)
+    const floorPlate = box(1.36, 0.03, 1.62, cockpitFloorMat, cockpitGroup, 0, 0.585, 1.38);
+    floorPlate.name = 'cockpitFloorPlate';
+    // Antepara frontal sob o painel e paredes laterais internas vedando toda a banheira
+    box(1.22, 0.32, 0.04, cockpitFloorMat, cockpitGroup, 0, 0.73, 2.15);
     [-1, 1].forEach((sx) => {
-      const wingDash = box(0.22, 0.022, 0.15, cockpitPanelMat, cockpitGroup, sx * 0.31, 1.008, 2.05);
-      wingDash.rotation.z = sx * 0.16;
-      edges(wingDash, frameMat);
+      box(0.05, 0.30, 1.56, cockpitFloorMat, cockpitGroup, sx * 0.59, 0.73, 1.38);
+    });
+    // Túnel central inferior chanfrado (entre as pernas do piloto, visível em 414×896 abaixo dos botões)
+    const centerTunnelGeo = mkExtrudeXY([
+      [-0.125, -0.05],
+      [0.125, -0.05],
+      [0.095, 0.05],
+      [-0.095, 0.05],
+    ], 0.80, 0.008, 2);
+    const centerTunnel = add(centerTunnelGeo, cockpitDarkMat, cockpitGroup, 0, 0.635, 1.15);
+    centerTunnel.name = 'cockpitCenterTunnel';
+    edges(centerTunnel, frameMat);
+    [-1, 1].forEach((sx) => {
+      box(0.008, 0.006, 0.72, glowMat, cockpitGroup, sx * 0.098, 0.686, 1.54);
+    });
+    for (let k = 0; k < 3; k++) {
+      box(0.020, 0.009, 0.015, k === 1 ? dashAmberMat : glowMat, cockpitGroup, (k - 1) * 0.042, 0.692, 1.80);
+    }
+    for (let k = 0; k < 2; k++) {
+      box(0.018, 0.008, 0.014, k === 0 ? dashGreenMat : glowMat, cockpitGroup, (k === 0 ? -0.030 : 0.030), 0.692, 1.71);
+    }
+
+    // ---- Coifa superior / glareshield envolvente em "U" chanfrado (ExtrudeGeometry)
+    // Borda dianteira em z = 2.22, topo em y = 0.881 m (alinhado exatamente onde o bico começa: F[3] = [2.22, 0.88])
+    const glareGeo = mkExtrudeXZ([
+      [0, 2.22],
+      [0.34, 2.18],
+      [0.585, 2.04],
+      [0.585, 1.48],
+      [0.40, 1.48],
+      [0.40, 1.94],
+      [0.28, 2.02],
+      [0, 2.04],
+      [-0.28, 2.02],
+      [-0.40, 1.94],
+      [-0.40, 1.48],
+      [-0.585, 1.48],
+      [-0.585, 2.04],
+      [-0.34, 2.18],
+    ], 0.016, 0.007, 2);
+    const glareMesh = add(glareGeo, cockpitPanelMat, cockpitGroup, 0, 0.858, 0);
+    glareMesh.name = 'cockpitGlareShield';
+    edges(glareMesh, frameMat);
+    // Filetes neon acompanhando o recorte interno em "U" da coifa
+    strip([
+      [0.39, 0.882, 1.93],
+      [0.275, 0.882, 2.012],
+      [0, 0.882, 2.032],
+      [-0.275, 0.882, 2.012],
+      [-0.39, 0.882, 1.93],
+    ], 0.008, cockpitGroup);
+
+    // ---- Corpo do painel principal abaixado (~38% menor) e inclinado em direção ao piloto
+    // Face traseira voltada para o piloto (-Z); rotation.x positivo inclina o topo (+Y) para a frente (+Z)
+    const dashBodyGeo = mkExtrudeXY([
+      [-0.45, 0.055],
+      [-0.36, 0.072],
+      [0.36, 0.072],
+      [0.45, 0.055],
+      [0.42, -0.025],
+      [0.17, -0.074],
+      [-0.17, -0.074],
+      [-0.42, -0.025],
+    ], 0.14, 0.010, 2);
+    const dashBody = add(dashBodyGeo, cockpitDarkMat, cockpitGroup, 0, 0.785, 2.030);
+    dashBody.rotation.x = 0.28;
+    dashBody.name = 'cockpitDashBody';
+    edges(dashBody, frameMat);
+
+    // Moldura chanfrada inferior integrando o painel ao túnel central (elimina degraus)
+    const lowerHoodGeo = mkExtrudeXY([
+      [-0.17, 0.042],
+      [0.17, 0.042],
+      [0.135, -0.048],
+      [-0.135, -0.048],
+    ], 0.14, 0.008, 2);
+    const lowerHood = add(lowerHoodGeo, cockpitDarkMat, cockpitGroup, 0, 0.708, 1.968);
+    lowerHood.rotation.x = 0.45;
+    edges(lowerHood, frameMat);
+
+    // ---- Abas / bancadas laterais envolventes chanfradas (fecham completamente o vão até a coifa e hastes)
+    const mkSideWingGeo = (sx) => mkExtrudeXZ([
+      [sx * 0.34, 1.40],
+      [sx * 0.59, 1.40],
+      [sx * 0.59, 2.13],
+      [sx * 0.39, 2.13],
+      [sx * 0.34, 2.02],
+    ], 0.075, 0.008, 2);
+    [-1, 1].forEach((sx) => {
+      const wing = add(mkSideWingGeo(sx), cockpitDarkMat, cockpitGroup, 0, 0.665, 0);
+      wing.name = sx > 0 ? 'cockpitSideWingL' : 'cockpitSideWingR';
+      edges(wing, frameMat);
+      // Carenagem superior inclinada ligando a bancada lateral até a coifa em "U" (zero fresta sob as hastes)
+      const cheek = box(0.20, 0.13, 0.22, cockpitPanelMat, cockpitGroup, sx * 0.49, 0.798, 2.035);
+      cheek.rotation.set(0.24, 0, 0);
+      edges(cheek, frameMat);
+      // Filete neon lateral ao longo da bancada
+      box(0.009, 0.007, 0.64, glowMat, cockpitGroup, sx * 0.365, 0.750, 1.74);
+      // Botões laterais discretos
+      for (let k = 0; k < 3; k++) {
+        box(0.022, 0.011, 0.022, k === 1 ? dashAmberMat : glowMat, cockpitGroup, sx * 0.435, 0.752, 1.62 + k * 0.085);
+      }
+      // Base/luva chanfrada de encaixe da haste do canopy na aba do painel
+      const mount = box(0.062, 0.075, 0.088, cockpitDarkMat, cockpitGroup, sx * 0.568, 0.855, 2.030);
+      mount.rotation.x = -0.18;
+      edges(mount, frameMat);
     });
 
-    // 3 mostradores holográficos voltados para o piloto (esquerdo = Casco, centro = Vel/Nitro, direito = Míssil/EMP)
-    const scrLeft = new T.Mesh(mkDashGeo(0.0, 1 / 3, 0.172, 0.104), dashScreenMat);
-    scrLeft.position.set(0.198, 0.916, 1.976);
-    scrLeft.rotation.set(-0.18, Math.PI + 0.22, 0);
+    // ---- 3 mostradores holográficos voltados para o piloto (inclinados acompanhando o painel baixo)
+    const scrLeft = new T.Mesh(mkDashGeo(0.0, 1 / 3, 0.162, 0.092), dashScreenMat);
+    scrLeft.position.set(0.192, 0.796, 1.986);
+    scrLeft.rotation.set(-0.28, Math.PI + 0.22, 0);
     cockpitGroup.add(scrLeft);
 
-    const scrMid = new T.Mesh(mkDashGeo(1 / 3, 2 / 3, 0.200, 0.114), dashScreenMat);
-    scrMid.position.set(0, 0.920, 1.964);
-    scrMid.rotation.set(-0.16, Math.PI, 0);
+    const scrMid = new T.Mesh(mkDashGeo(1 / 3, 2 / 3, 0.190, 0.100), dashScreenMat);
+    scrMid.position.set(0, 0.800, 1.980);
+    scrMid.rotation.set(-0.26, Math.PI, 0);
     cockpitGroup.add(scrMid);
 
-    const scrRight = new T.Mesh(mkDashGeo(2 / 3, 1.0, 0.172, 0.104), dashScreenMat);
-    scrRight.position.set(-0.198, 0.916, 1.976);
-    scrRight.rotation.set(-0.18, Math.PI - 0.22, 0);
+    const scrRight = new T.Mesh(mkDashGeo(2 / 3, 1.0, 0.162, 0.092), dashScreenMat);
+    scrRight.position.set(-0.192, 0.796, 1.986);
+    scrRight.rotation.set(-0.28, Math.PI - 0.22, 0);
     cockpitGroup.add(scrRight);
 
-    // Painel central de botões táticos luminosos abaixo dos mostradores (entre as mãos)
-    box(0.24, 0.11, 0.04, cockpitDarkMat, cockpitGroup, 0, 0.805, 1.98).rotation.x = -0.35;
+    // ---- Painel central de botões táticos luminosos abaixo do display central (coplanar em grupo inclinado)
+    const btnPanel = new T.Group();
+    btnPanel.position.set(0, 0.710, 1.946);
+    btnPanel.rotation.x = 0.45;
+    cockpitGroup.add(btnPanel);
+    box(0.24, 0.082, 0.022, cockpitPanelMat, btnPanel, 0, 0, 0);
     for (let row = 0; row < 2; row++) {
       for (let col = -2; col <= 2; col++) {
         const bMat = (row === 0 && (col === -1 || col === 1)) ? dashAmberMat : ((col === 0 && row === 1) ? dashGreenMat : glowMat);
-        box(0.026, 0.017, 0.012, bMat, cockpitGroup, col * 0.040, 0.830 - row * 0.032, 1.958 - row * 0.012).rotation.x = -0.35;
+        box(0.026, 0.017, 0.010, bMat, btnPanel, col * 0.040, 0.017 - row * 0.032, -0.014);
       }
     }
 
-    // Bancadas laterais internas (largura interna exata 1.05 m: bordas em x = ±0.525 m) e hastes bem finas do canopy
+    // ---- Arco superior fino contínuo do canopy + hastes laterais integradas (TubeGeometry trapezoidal, zero frestas)
+    const archCurve = new T.CatmullRomCurve3([
+      V(0.568, 0.77, 2.04),
+      V(0.572, 0.88, 2.025),
+      V(0.560, 1.06, 1.995),
+      V(0.500, 1.29, 1.96),
+      V(0.415, 1.445, 1.95),
+      V(0.240, 1.495, 1.955),
+      V(0.000, 1.508, 1.96),
+      V(-0.240, 1.495, 1.955),
+      V(-0.415, 1.445, 1.95),
+      V(-0.500, 1.29, 1.96),
+      V(-0.560, 1.06, 1.995),
+      V(-0.572, 0.88, 2.025),
+      V(-0.568, 0.77, 2.04),
+    ]);
+    const canopyArchMesh = new T.Mesh(new T.TubeGeometry(archCurve, 36, 0.014, 6, false), cockpitPanelMat);
+    canopyArchMesh.name = 'canopyArchMesh';
+    cockpitGroup.add(canopyArchMesh);
+    // Nervuras longitudinais discretas ligando os ombros do arco para trás
     [-1, 1].forEach((sx) => {
-      box(0.16, 0.14, 0.88, cockpitDarkMat, cockpitGroup, sx * 0.445, 0.72, 1.88);
-      box(0.010, 0.008, 0.74, glowMat, cockpitGroup, sx * 0.372, 0.794, 1.86);
-      // botões laterais discretos
-      for (let k = 0; k < 3; k++) {
-        box(0.024, 0.012, 0.024, k === 1 ? dashAmberMat : glowMat, cockpitGroup, sx * 0.422, 0.796, 1.72 + k * 0.09);
-      }
-      // haste frontal bem fina do canopy (sobe inclinada das laterais sem obstruir a visão frontal nem deixar barra solta)
-      const strutF = box(0.022, 0.92, 0.026, cockpitPanelMat, cockpitGroup, sx * 0.515, 1.38, 1.90);
-      strutF.rotation.set(-0.56, 0, sx * 0.22);
+      const ribCurve = new T.CatmullRomCurve3([
+        V(sx * 0.415, 1.445, 1.95),
+        V(sx * 0.425, 1.455, 1.60),
+        V(sx * 0.415, 1.450, 1.25),
+      ]);
+      const rib = new T.Mesh(new T.TubeGeometry(ribCurve, 10, 0.010, 5, false), cockpitDarkMat);
+      cockpitGroup.add(rib);
     });
 
-    // ---- Mão ESQUERDA (+X = +0.35 m): Manche principal (Joystick)
+    // ---- Mão ESQUERDA (+X = +0.35 m): Manche principal (Joystick) apoiado na bancada lateral
     const stickBase = new T.Group();
-    stickBase.position.set(0.35, 0.80, 1.96);
+    stickBase.position.set(0.35, 0.74, 1.93);
     cockpitGroup.add(stickBase);
     add(new T.CylinderGeometry(0.048, 0.068, 0.05, 12), cockpitDarkMat, stickBase, 0, 0.01, 0);
     add(new T.TorusGeometry(0.052, 0.006, 6, 16), glowMat, stickBase, 0, 0.035, 0).rotation.x = Math.PI / 2;
@@ -969,7 +1132,7 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
 
     // ---- Mão DIREITA (-X = -0.35 m): Alavanca de aceleração (Throttle) — distância manche ↔ acelerador = 0.70 m exatos
     const thrBase = new T.Group();
-    thrBase.position.set(-0.35, 0.80, 1.96);
+    thrBase.position.set(-0.35, 0.74, 1.93);
     cockpitGroup.add(thrBase);
     box(0.11, 0.045, 0.22, cockpitDarkMat, thrBase, 0, 0.01, 0);
     box(0.014, 0.008, 0.17, glowMat, thrBase, 0.038, 0.034, 0);
@@ -996,12 +1159,18 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
     }
 
     cockpitRig = {
+      stickBase,
+      thrBase,
       stickPivot,
       throttlePivot,
       leftArmGroup,
       rightArmGroup,
+      glareMesh,
+      dashBody,
+      canopyArchMesh,
       gloveGlowMat,
       suitMat,
+      cockpitFloorMat,
       cockpitDarkMat,
       cockpitPanelMat,
       pilotExternalGroup,
@@ -1029,6 +1198,7 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
     hullMat, wingMat, plateMat, accentMat, darkMat, glowMat, nozzleMat,
     glassMat, lineMat, frameMat, dashGreenMat, dashAmberMat,
     suitMat, gloveGlowMat,
+    cockpitFloorMat: cockpitRig ? cockpitRig.cockpitFloorMat : null,
     cockpitDarkMat: cockpitRig ? cockpitRig.cockpitDarkMat : null,
     cockpitPanelMat: cockpitRig ? cockpitRig.cockpitPanelMat : null,
     glowSprites: glows, exhaust,
@@ -1179,8 +1349,9 @@ function applyShipTeamPalette(shipObj, team) {
     tm.dashAmberMat.color.setHex(pal.dashAmber);
     if (tm.suitMat) tm.suitMat.color.setHex(pal.suit);
     if (tm.gloveGlowMat) tm.gloveGlowMat.color.setHex(pal.gloveGlow);
-    if (tm.cockpitDarkMat) tm.cockpitDarkMat.color.setHex(key === 'red' ? 0x1e090c : 0x0f141c);
-    if (tm.cockpitPanelMat) tm.cockpitPanelMat.color.setHex(key === 'red' ? 0x3a1016 : 0x1c2430);
+    if (tm.cockpitFloorMat) tm.cockpitFloorMat.color.setHex(key === 'red' ? 0x100507 : 0x070a0f);
+    if (tm.cockpitDarkMat) tm.cockpitDarkMat.color.setHex(key === 'red' ? 0x16070a : 0x0b0f16);
+    if (tm.cockpitPanelMat) tm.cockpitPanelMat.color.setHex(key === 'red' ? 0x240a0f : 0x141b26);
     if (Array.isArray(tm.glowSprites)) {
       for (let i = 0; i < tm.glowSprites.length; i++) {
         const sp = tm.glowSprites[i];

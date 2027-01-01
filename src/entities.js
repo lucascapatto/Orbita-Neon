@@ -495,7 +495,7 @@ const SHIP_TEAM_PALETTES = {
     wing: 0x1d2530, wingEm: 0x050e17,
     plate: 0x151c25, accent: 0x3b4859, dark: 0x0f141c,
     glow: 0x00f0ff, nozzle: 0xb6f8ff,
-    glass: 0x081a28, glassEm: 0x0b4a60,
+    glass: 0x2296d8, glassEm: 0x062d48,
     line: 0x090e14, frame: 0x5c6e80,
     dashGreen: 0x5dffb2, dashAmber: 0xffb84d,
     spriteGlow: 0x6fdcff,
@@ -508,7 +508,7 @@ const SHIP_TEAM_PALETTES = {
     wing: 0x841820, wingEm: 0x200406,
     plate: 0x68141a, accent: 0xb83840, dark: 0x24080d,
     glow: 0xff4a38, nozzle: 0xff9e7a,
-    glass: 0x240508, glassEm: 0x661010,
+    glass: 0xc84838, glassEm: 0x3b0c08,
     line: 0x2b0407, frame: 0xb05058,
     dashGreen: 0xff7055, dashAmber: 0xffb347,
     spriteGlow: 0xff3b3b,
@@ -573,14 +573,15 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
   const nozzleMat = new T.MeshBasicMaterial({ color: pal.nozzle, side: T.DoubleSide });
   const glassMat = new T.MeshStandardMaterial({
     color: pal.glass,
-    metalness: 0.92,
+    metalness: 0.10,
     roughness: 0.06,
-    envMapIntensity: 1.85,
+    envMapIntensity: 0.70,
     transparent: true,
-    opacity: 0.64,
+    opacity: 0.20,
+    depthWrite: false,
     emissive: pal.glassEm,
-    emissiveIntensity: 0.35,
-    flatShading: true,
+    emissiveIntensity: 0.04,
+    flatShading: false,
     side: T.DoubleSide,
   });
   const lineMat = new T.LineBasicMaterial({ color: pal.line });
@@ -783,22 +784,63 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
   grp.add(cg);
   glows.push(cg);
 
-  // ---- canopy elevado de vidro (comprimento exato 2.80 m: z = +0.55 .. +3.35, largura interna 1.05 m: x = ±0.525)
+  // ---- canopy elevado de vidro oco indexado (v29: normais suaves reais sem faixas facetadas nem tampa frontal)
+  const canopyShellGeo = (stations) => {
+    const SEG = 14;
+    const sLen = stations.length;
+    const pLen = SEG + 1;
+    const pos = [];
+    const uv = [];
+    const idx = [];
+    for (let i = 0; i < sLen; i++) {
+      const [z, w, h, bY] = stations[i];
+      const vCoord = i / (sLen - 1);
+      for (let j = 0; j < pLen; j++) {
+        const a = Math.PI * (j / SEG); // 0 (+X) → π (-X)
+        pos.push(Math.cos(a) * w, bY + Math.pow(Math.sin(a), 0.82) * h, z);
+        uv.push(j / SEG, vCoord);
+      }
+    }
+    for (let i = 0; i < sLen - 1; i++) {
+      for (let j = 0; j < SEG; j++) {
+        const a = i * pLen + j;
+        const b = (i + 1) * pLen + j;
+        const c = (i + 1) * pLen + j + 1;
+        const d = i * pLen + j + 1;
+        idx.push(a, b, c, a, c, d);
+      }
+    }
+    // Fecha discretamente apenas a extremidade traseira atrás do encosto (sem tampa vertical dianteira bloqueando a mira)
+    const backCenterIdx = pos.length / 3;
+    const lastSt = stations[sLen - 1];
+    pos.push(0, lastSt[3], lastSt[0]);
+    uv.push(0.5, 1);
+    const lastRow = (sLen - 1) * pLen;
+    for (let j = 0; j < SEG; j++) {
+      idx.push(backCenterIdx, lastRow + j + 1, lastRow + j);
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
   const C = [
-    [3.35, 0.26, 0.08],
-    [2.65, 0.50, 0.44],
-    [1.95, 0.54, 0.64],
-    [1.25, 0.54, 0.60],
-    [0.55, 0.46, 0.34],
+    [3.35, 0.28, 0.03, 0.84],
+    [3.02, 0.42, 0.26, 0.83],
+    [2.68, 0.53, 0.50, 0.82],
+    [2.32, 0.59, 0.69, 0.82],
+    [1.96, 0.60, 0.80, 0.82],
+    [1.20, 0.59, 0.84, 0.82],
+    [0.55, 0.48, 0.48, 0.84],
   ];
-  glassMat.opacity = 0.42; // translúcido para o piloto sentado ficar visível por fora (prancha ortográfica)
-  const canopy = add(shipLoftGeo(C.map(([z, w, h]) => {
-    const b = 0.84; // alinhado aos trilhos laterais do canopy acima da banheira do cockpit
-    return { z, ring: [[0, b + h], [w * 0.68, b + h * 0.80], [w, b - 0.04], [0, b - 0.06]] };
-  })), glassMat);
-  edges(canopy, frameMat);
+  const canopy = add(canopyShellGeo(C), glassMat);
+  canopy.name = 'canopyMesh';
+  canopy.renderOrder = 4;
+  canopy.visible = true;
 
-  // ---- piloto externo sentado (visível através do canopy em 3ª pessoa; oculto dentro da cabine em 1ª pessoa)
+  // ---- piloto sentado sempre visível (v29: posicionado em z=1.18 m, sempre atrás da câmera 1ª pessoa e com ampla folga na bolha)
   const suitMat = new T.MeshStandardMaterial({
     color: pal.suit,
     metalness: 0.24,
@@ -817,24 +859,32 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
 
   const pilotExternalGroup = new T.Group();
   pilotExternalGroup.name = 'pilotExternalGroup';
-  // Assento em y = 0.42 m, piloto sentado em z = 1.50 m (olhos em y = 1.20 m = seatY + 0.78 m)
-  pilotExternalGroup.position.set(0, 0.42, 1.50);
-  // Encosto elevado, torso, ombros e capacete com visor e filete neon
+  // Assento em y = 0.42 m, costas/capacete em z = 1.18 m (frente do visor em ~1.32 m, sempre atrás dos olhos 1ª pessoa em z=1.40 m)
+  pilotExternalGroup.position.set(0, 0.42, 1.18);
+  // Encosto elevado, torso, ombros, braços superiores discretos e capacete com visor e filete neon
   box(0.42, 0.72, 0.14, darkMat, pilotExternalGroup, 0, 0.38, -0.22).rotation.x = 0.12;
   box(0.38, 0.48, 0.24, suitMat, pilotExternalGroup, 0, 0.30, -0.02);
   box(0.48, 0.14, 0.22, suitMat, pilotExternalGroup, 0, 0.48, -0.02);
   box(0.40, 0.035, 0.24, gloveGlowMat, pilotExternalGroup, 0, 0.50, -0.02);
+  // Braços superiores indo dos ombros (±0.24, 0.46, 0.00) em direção aos cotovelos (±0.38, 0.36, 0.34)
+  [-1, 1].forEach((sx) => {
+    const uArm = add(new T.CylinderGeometry(0.052, 0.044, 0.38, 8), suitMat, pilotExternalGroup, sx * 0.31, 0.41, 0.17);
+    uArm.rotation.set(1.28, 0, sx * 0.38);
+    const sStripe = box(0.022, 0.020, 0.26, gloveGlowMat, pilotExternalGroup, sx * 0.32, 0.46, 0.17);
+    sStripe.rotation.set(0.28, sx * 0.36, 0);
+  });
   const helm = add(new T.SphereGeometry(0.145, 12, 10), suitMat, pilotExternalGroup, 0, 0.76, 0.0);
   helm.scale.set(0.92, 1.05, 1.04);
   const visor = add(new T.SphereGeometry(0.125, 10, 8), visorMat, pilotExternalGroup, 0, 0.76, 0.06);
   visor.scale.set(0.88, 0.72, 0.85);
   box(0.024, 0.04, 0.24, gloveGlowMat, pilotExternalGroup, 0, 0.89, 0.0);
+  pilotExternalGroup.visible = true;
   grp.add(pilotExternalGroup);
 
-  // ---- cockpit interno 1ª pessoa (Raised Seat Realista, v28) — criado apenas para a própria nave do jogador (zero duplicação)
+  // ---- cockpit interno único (v29: sempre visível em 1ª pessoa, 3ª pessoa e câmera livre — zero troca de modelo)
   const pilotAnchor = new T.Group();
   pilotAnchor.name = 'pilotAnchor';
-  pilotAnchor.position.set(0, 1.13, 1.40); // assento elevado acima da borda frontal do painel (0.88 m), alinhado à raiz do bico
+  pilotAnchor.position.set(0, 1.15, 1.40);
   grp.add(pilotAnchor);
 
   let cockpitGroup = null;
@@ -842,7 +892,7 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
   if (withCockpitDetail) {
     cockpitGroup = new T.Group();
     cockpitGroup.name = 'cockpitGroup';
-    cockpitGroup.visible = false; // exibido apenas em 1ª pessoa (modo Cabine)
+    cockpitGroup.visible = true; // cabine única sempre visível em todos os modos de visão
     grp.add(cockpitGroup);
 
     // Helpers locais (executados uma única vez) para perfis chanfrados em ExtrudeGeometry
@@ -1045,16 +1095,19 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
     const scrLeft = new T.Mesh(mkDashGeo(0.0, 1 / 3, 0.162, 0.092), dashScreenMat);
     scrLeft.position.set(0.192, 0.796, 1.986);
     scrLeft.rotation.set(-0.28, Math.PI + 0.22, 0);
+    scrLeft.renderOrder = 2;
     cockpitGroup.add(scrLeft);
 
     const scrMid = new T.Mesh(mkDashGeo(1 / 3, 2 / 3, 0.190, 0.100), dashScreenMat);
     scrMid.position.set(0, 0.800, 1.980);
     scrMid.rotation.set(-0.26, Math.PI, 0);
+    scrMid.renderOrder = 2;
     cockpitGroup.add(scrMid);
 
     const scrRight = new T.Mesh(mkDashGeo(2 / 3, 1.0, 0.162, 0.092), dashScreenMat);
     scrRight.position.set(-0.192, 0.796, 1.986);
     scrRight.rotation.set(-0.28, Math.PI - 0.22, 0);
+    scrRight.renderOrder = 2;
     cockpitGroup.add(scrRight);
 
     // ---- Painel central de botões táticos luminosos abaixo do display central (coplanar em grupo inclinado)
@@ -1070,35 +1123,50 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
       }
     }
 
-    // ---- Arco superior fino contínuo do canopy + hastes laterais integradas (TubeGeometry trapezoidal, zero frestas)
+    // ---- Arco superior fino contínuo do canopy elevado + nervuras longitudinais + arco traseiro (TubeGeometry)
     const archCurve = new T.CatmullRomCurve3([
-      V(0.568, 0.77, 2.04),
-      V(0.572, 0.88, 2.025),
-      V(0.560, 1.06, 1.995),
-      V(0.500, 1.29, 1.96),
-      V(0.415, 1.445, 1.95),
-      V(0.240, 1.495, 1.955),
-      V(0.000, 1.508, 1.96),
-      V(-0.240, 1.495, 1.955),
-      V(-0.415, 1.445, 1.95),
-      V(-0.500, 1.29, 1.96),
-      V(-0.560, 1.06, 1.995),
-      V(-0.572, 0.88, 2.025),
-      V(-0.568, 0.77, 2.04),
+      V(0.568, 0.77, 2.06),
+      V(0.578, 0.89, 2.06),
+      V(0.570, 1.10, 2.06),
+      V(0.505, 1.36, 2.06),
+      V(0.410, 1.52, 2.07),
+      V(0.220, 1.575, 2.08),
+      V(0.000, 1.588, 2.08),
+      V(-0.220, 1.575, 2.08),
+      V(-0.410, 1.52, 2.07),
+      V(-0.505, 1.36, 2.06),
+      V(-0.570, 1.10, 2.06),
+      V(-0.578, 0.89, 2.06),
+      V(-0.568, 0.77, 2.06),
     ]);
     const canopyArchMesh = new T.Mesh(new T.TubeGeometry(archCurve, 36, 0.014, 6, false), cockpitPanelMat);
     canopyArchMesh.name = 'canopyArchMesh';
     cockpitGroup.add(canopyArchMesh);
-    // Nervuras longitudinais discretas ligando os ombros do arco para trás
+    // Nervuras longitudinais discretas ligando os ombros do arco frontal ao arco traseiro
     [-1, 1].forEach((sx) => {
       const ribCurve = new T.CatmullRomCurve3([
-        V(sx * 0.415, 1.445, 1.95),
-        V(sx * 0.425, 1.455, 1.60),
-        V(sx * 0.415, 1.450, 1.25),
+        V(sx * 0.410, 1.52, 2.07),
+        V(sx * 0.440, 1.56, 1.48),
+        V(sx * 0.390, 1.42, 0.88),
       ]);
-      const rib = new T.Mesh(new T.TubeGeometry(ribCurve, 10, 0.010, 5, false), cockpitDarkMat);
+      const rib = new T.Mesh(new T.TubeGeometry(ribCurve, 12, 0.012, 5, false), cockpitDarkMat);
       cockpitGroup.add(rib);
     });
+    // Arco traseiro fino fechando a armação da bolha atrás do encosto do piloto
+    const rearArchCurve = new T.CatmullRomCurve3([
+      V(0.515, 0.84, 0.88),
+      V(0.485, 1.18, 0.88),
+      V(0.390, 1.42, 0.88),
+      V(0.200, 1.495, 0.88),
+      V(0.000, 1.515, 0.88),
+      V(-0.200, 1.495, 0.88),
+      V(-0.390, 1.42, 0.88),
+      V(-0.485, 1.18, 0.88),
+      V(-0.515, 0.84, 0.88),
+    ]);
+    const canopyRearArchMesh = new T.Mesh(new T.TubeGeometry(rearArchCurve, 28, 0.012, 6, false), cockpitDarkMat);
+    canopyRearArchMesh.name = 'canopyRearArchMesh';
+    cockpitGroup.add(canopyRearArchMesh);
 
     // ---- Mão ESQUERDA (+X = +0.35 m): Manche principal (Joystick) apoiado na bancada lateral
     const stickBase = new T.Group();
@@ -1168,6 +1236,7 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
       glareMesh,
       dashBody,
       canopyArchMesh,
+      canopyRearArchMesh,
       gloveGlowMat,
       suitMat,
       cockpitFloorMat,
@@ -1181,6 +1250,7 @@ function buildShip(grp, glows, isBoss, isEnemy, withCockpitDetail) {
       lastDashKey: '',
       dims: SHIP_REF_DIMS,
     };
+    updateCockpitDisplays(cockpitRig, 100, 0, 1, false, true, true, 0, enemy ? 'red' : 'blue', true);
   }
 
   grp.userData.cockpitGroup = cockpitGroup;
@@ -1369,9 +1439,13 @@ function applyShipTeamPalette(shipObj, team) {
       cu.uEdgeCol.value.setHex(pal.exEdge);
     }
   }
+  const teamChanged = shipObj.userData.team !== key;
   shipObj.userData.team = key;
   shipObj.userData.hullColorHex = pal.hull;
   shipObj.userData.glowColorHex = pal.glow;
+  if (teamChanged && shipObj.userData.cockpitRig) {
+    updateCockpitDisplays(shipObj.userData.cockpitRig, 100, 0, 1, false, true, true, 0, key, true);
+  }
 
   // Nave local também sincroniza cor dos lasers, mísseis e mostradores do cockpit
   if (shipObj === ship) {

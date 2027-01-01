@@ -2957,7 +2957,7 @@ function update(dt) {
     const aspect = Math.max(0.35, ctx.camera.aspect || ((window.innerWidth || 896) / Math.max(1, window.innerHeight || 414)));
     const fpBase = aspect >= 1.2
       ? 76
-      : clamp(2 * Math.atan(Math.tan(44 * Math.PI / 180) / aspect) * 180 / Math.PI, 76, 108);
+      : clamp(2 * Math.atan(Math.tan(46 * Math.PI / 180) / aspect) * 180 / Math.PI, 76, 116);
     targetFov = fpBase + (state.nitroOn ? 4.0 : 0) + spdFrac * 4.0;
   }
   ctx.camera.fov = damp(ctx.camera.fov, targetFov, fpMode ? 6.0 : 1.5, dt);
@@ -3073,30 +3073,30 @@ function update(dt) {
       ctx.camera.near = wantNear;
       ctx.camera.updateProjectionMatrix();
     }
-    const insideCockpit = fpActive && state.camView === 1;
-    if (ctx.ship.userData.cockpitGroup) ctx.ship.userData.cockpitGroup.visible = insideCockpit;
-    if (ctx.ship.userData.canopyMesh) ctx.ship.userData.canopyMesh.visible = !insideCockpit;
-    if (ctx.ship.userData.pilotExternalGroup) ctx.ship.userData.pilotExternalGroup.visible = !insideCockpit;
+    // Cabine única sempre visível (v29): canopy translúcido, armações, interior e piloto nunca são ocultados entre modos
+    if (ctx.ship.userData.cockpitGroup) ctx.ship.userData.cockpitGroup.visible = true;
+    if (ctx.ship.userData.canopyMesh) ctx.ship.userData.canopyMesh.visible = true;
+    if (ctx.ship.userData.pilotExternalGroup) ctx.ship.userData.pilotExternalGroup.visible = true;
+    if ((state.mode === 'playing' || state.mode === 'paused') && ctx.updateCockpitRig) {
+      ctx.updateCockpitRig(dt, ss.w.y, ss.w.x, ss.w.z, spdFrac, !!state.nitroOn, _fpRecoilZ, state.hull, state.nitro, state.missileCD <= 0, state.bombCD <= 0, state.heat);
+    }
     if (fpActive) {
       const F = _camF.set(0, 0, 1).applyQuaternion(ss.q);
       const U = _camU.set(0, 1, 0).applyQuaternion(ss.q);
       const Rgt = _orbR.crossVectors(F, U).normalize();
       if (state.camView === 1) {
-        // Cabine 1ª pessoa Raised Seat (v28): olhos em pilotAnchor acima da borda frontal do painel (0.88 m) alinhada ao bico
+        // Cabine 1ª pessoa Raised Seat (v29): olhos sempre à frente do visor do piloto (z >= 1.35 m)
         const aspect = Math.max(0.35, ctx.camera.aspect || ((window.innerWidth || 896) / Math.max(1, window.innerHeight || 414)));
-        const zPortraitBack = aspect < 1.2 ? -0.20 : 0;
+        const zPortraitBack = aspect < 1.2 ? -0.02 : 0;
         _cP.copy(ctx.ship.position)
-          .addScaledVector(F, (1.40 + zPortraitBack - _fpRecoilZ * 0.055) * drawS)
-          .addScaledVector(U, (1.13 + _fpSwayY * 0.024) * drawS)
+          .addScaledVector(F, (1.40 + zPortraitBack - _fpRecoilZ * 0.03) * drawS)
+          .addScaledVector(U, (1.15 + _fpSwayY * 0.024) * drawS)
           .addScaledVector(Rgt, _fpSwayX * 0.032 * drawS);
         _cT.copy(_cP)
           .addScaledVector(F, 20)
-          .addScaledVector(U, (aspect < 1.2 ? -0.85 : -1.20) + _fpSwayY * 0.14);
+          .addScaledVector(U, (aspect < 1.2 ? -0.80 : -1.20) + _fpSwayY * 0.14);
         _shakeQ.setFromAxisAngle(F, _fpRoll * 0.85);
         _cUp.copy(U).applyQuaternion(_shakeQ);
-        if (ctx.updateCockpitRig) {
-          ctx.updateCockpitRig(dt, ss.w.y, ss.w.x, ss.w.z, spdFrac, !!state.nitroOn, _fpRecoilZ, state.hull, state.nitro, state.missileCD <= 0, state.bombCD <= 0, state.heat);
-        }
       } else {
         // Bico / HUD limpa: à frente da ponta do bico 3D (z = +6.00 m), visão totalmente desobstruída
         _cP.copy(ctx.ship.position)
